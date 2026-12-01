@@ -2,21 +2,22 @@ using Godot;
 
 namespace CrossyRoadBase;
 
-public enum PlayerGender { Boy, Girl }
+public enum PlayerCharacter { Boy, Girl, Chicken }
 
 /// <summary>
-/// The player: a USC student, boy or girl (picked on the character select screen).
+/// The player: a USC student (boy or girl) or the chicken, picked on the character select screen.
 ///
-/// 3D ASSETS: drop boy.glb and girl.glb (or .gltf / .fbx / .obj) into res://Assets/Characters/ and they replace
-/// the built-in voxel student automatically. They are scaled to AssetHeight and centered on their feet.
+/// 3D ASSETS: drop boy.glb, girl.glb and chicken.glb (or .gltf / .fbx / .obj) into res://Assets/Characters/ and they replace
+/// the built-in voxel characters automatically. They are scaled to AssetHeight and centered on their feet.
 /// If your model faces the wrong way, change AssetYawOffsetDegrees.
 /// </summary>
 public partial class Player : Node3D
 {
-    public static PlayerGender Gender = PlayerGender.Girl;      // kept between restarts
+    public static PlayerCharacter Character = PlayerCharacter.Girl;   // kept between restarts
 
     const float HopTime = 0.12f;
     const float StudentScale = 0.8f;                             // size of the built-in voxel student
+    const float ChickenAssetHeight = 0.8f;                       // a 3D chicken is smaller than a student
     const float AssetHeight = 1.15f;                             // 3D assets are scaled to this height (a tile is 1.0 wide)
     const float AssetYawOffsetDegrees = 180f;                    // glTF / Meshy models face +Z, this game faces -Z
     static readonly string[] AssetExtensions = { "glb", "gltf", "fbx", "obj" };
@@ -35,8 +36,10 @@ public partial class Player : Node3D
         Model = new Node3D();
         AddChild(Model);
 
-        bool girl = Gender == PlayerGender.Girl;
-        Model.AddChild(TryLoadAsset(girl ? "girl" : "boy") ?? BuildStudent(girl));
+        string name = Character switch { PlayerCharacter.Boy => "boy", PlayerCharacter.Girl => "girl", _ => "chicken" };
+        Node3D visual = TryLoadAsset(name);
+        visual ??= Character == PlayerCharacter.Chicken ? BuildChicken() : BuildStudent(Character == PlayerCharacter.Girl);
+        Model.AddChild(visual);
     }
 
     // =====================================================================
@@ -57,13 +60,13 @@ public partial class Player : Node3D
             if (inst == null) continue;
 
             GD.Print($"[Player] using 3D asset {path}");
-            return FitAsset(inst);
+            return FitAsset(inst, baseName == "chicken" ? ChickenAssetHeight : AssetHeight);
         }
         return null;
     }
 
-    /// <summary>Scales the asset to AssetHeight, stands it on y = 0, centers it, and turns it to face -Z.</summary>
-    static Node3D FitAsset(Node3D inst)
+    /// <summary>Scales the asset to the given height, stands it on y = 0, centers it, and turns it to face -Z.</summary>
+    static Node3D FitAsset(Node3D inst, float height)
     {
         Aabb? bounds = null;
         CollectBounds(inst, Transform3D.Identity, ref bounds);
@@ -72,7 +75,7 @@ public partial class Player : Node3D
         if (bounds.HasValue && bounds.Value.Size.Y > 0.001f)
         {
             Aabb box = bounds.Value;
-            float scale = AssetHeight / box.Size.Y;
+            float scale = height / box.Size.Y;
             Vector3 center = box.Position + box.Size / 2f;
             inst.Scale = inst.Scale * scale;
             inst.Position = new Vector3(-center.X * scale, -box.Position.Y * scale, -center.Z * scale);
@@ -187,6 +190,21 @@ public partial class Player : Node3D
     }
 
     // =====================================================================
+    //  The built-in voxel chicken
+    // =====================================================================
+
+    static Node3D BuildChicken()
+    {
+        var c = new Node3D();
+        c.AddChild(Util.Box(new Vector3(0.6f, 0.6f, 0.6f), Colors.White, new Vector3(0, 0.3f, 0)));                  // body
+        c.AddChild(Util.Box(new Vector3(0.12f, 0.15f, 0.25f), new Color("#e74c3c"), new Vector3(0, 0.67f, -0.05f))); // comb
+        c.AddChild(Util.Box(new Vector3(0.18f, 0.12f, 0.2f), new Color("#f39c12"), new Vector3(0, 0.35f, -0.4f)));   // beak
+        c.AddChild(Util.Box(new Vector3(0.08f, 0.08f, 0.04f), Colors.Black, new Vector3(-0.2f, 0.45f, -0.31f)));     // eyes
+        c.AddChild(Util.Box(new Vector3(0.08f, 0.08f, 0.04f), Colors.Black, new Vector3(0.2f, 0.45f, -0.31f)));
+        return c;
+    }
+
+    // =====================================================================
     //  Movement and carrying things
     // =====================================================================
 
@@ -216,11 +234,11 @@ public partial class Player : Node3D
         Position = p;
     }
 
-    /// <summary>The student carries whatever the vendor gave them: a cup of taho, chicharon or a buko.</summary>
+    /// <summary>You carry whatever the vendor gave you: a cup of taho, chicharon or a buko.</summary>
     public void HoldItem(string kind)
     {
         held?.QueueFree();
-        held = new Node3D { Position = new Vector3(0.34f, 0.42f, -0.12f) };
+        held = new Node3D { Position = Character == PlayerCharacter.Chicken ? new Vector3(0.42f, 0.28f, -0.05f) : new Vector3(0.34f, 0.42f, -0.12f) };
 
         switch (kind)
         {

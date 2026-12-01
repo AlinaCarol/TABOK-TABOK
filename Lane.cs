@@ -124,6 +124,7 @@ public partial class Lane : Node3D
 
 	void BuildSidewalk()
 	{
+		if (Row % 2 == 0) AddStreetLamps();   // night time: lamps along the sidewalk edges
 		if (cleared) return; // taho street / plaza: nothing in the way
 		bool safe = Row <= 1; // keep the start area clear
 		for (int x = -MaxX - 3; x <= MaxX + 3; x++)
@@ -136,8 +137,9 @@ public partial class Lane : Node3D
 			if (scenery && Rng.NextDouble() > 0.6) continue;
 			if (!scenery) Blocked.Add(x);
 
-			Node3D prop;
-			switch (Weighted(City.Current.PropWeights))
+			Node3D prop = null;
+			if (Rng.NextDouble() < 0.08) prop = MakeStreetLamp(0);   // a lamp post standing in the middle of the sidewalk
+			else switch (Weighted(City.Current.PropWeights))
 			{
 				case 0: // waiting for a ride, often waving one down
 					prop = MakePerson(false, Rng.NextDouble() < 0.6).Root;
@@ -160,6 +162,97 @@ public partial class Lane : Node3D
 			prop.Position = new Vector3(x, 0, 0);
 			AddChild(prop);
 		}
+	}
+
+	// =====================================================================
+	//  NIGHT TIME: street lamps and vehicle lights
+	// =====================================================================
+
+	static StandardMaterial3D lightPoolMat, headMat, tailMat;
+
+	/// <summary>Soft additive light on the road: lamp pools and headlight beams.</summary>
+	static StandardMaterial3D LightPoolMat => lightPoolMat ??= new StandardMaterial3D
+	{
+		AlbedoColor = new Color(1f, 0.88f, 0.6f, 0.17f),
+		Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+		BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+		ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+		CullMode = BaseMaterial3D.CullModeEnum.Disabled
+	};
+
+	static StandardMaterial3D EmissiveMat(Color c, float energy) =>
+		new StandardMaterial3D { AlbedoColor = c, EmissionEnabled = true, Emission = c, EmissionEnergyMultiplier = energy };
+
+	static StandardMaterial3D HeadMat => headMat ??= EmissiveMat(new Color("#fff4b8"), 4f);
+	static StandardMaterial3D TailMat => tailMat ??= EmissiveMat(new Color("#ff2a1a"), 2f);
+
+	static MeshInstance3D LightBox(Vector3 size, StandardMaterial3D mat, Vector3 pos) => new MeshInstance3D
+	{
+		Mesh = new BoxMesh { Size = size },
+		MaterialOverride = mat,
+		Position = pos,
+		CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+	};
+
+	void AddStreetLamps()
+	{
+		foreach (int s in new[] { -1, 1 })
+		{
+			if (s > 0 && clearRight) continue;               // a landmark stands on that side
+			var lamp = MakeStreetLamp(s);
+			lamp.Position = new Vector3(s * (MaxX + 1), 0, 0);
+			AddChild(lamp);
+		}
+	}
+
+	/// <summary>A street lamp. side 0: lamp on top of the pole; side +1 / -1: an arm reaching toward the middle of the road.</summary>
+	static Node3D MakeStreetLamp(int side)
+	{
+		var lamp = new Node3D();
+		Color metal = new("#3d434b");
+		float headX = side == 0 ? 0f : -side * 0.75f;
+
+		lamp.AddChild(Util.Box(new Vector3(0.22f, 0.12f, 0.22f), metal, new Vector3(0, 0.06f, 0)));          // base
+		lamp.AddChild(Util.Box(new Vector3(0.09f, 2.3f, 0.09f), metal, new Vector3(0, 1.2f, 0)));            // pole
+		if (side != 0)
+			lamp.AddChild(Util.Box(new Vector3(0.78f, 0.07f, 0.07f), metal, new Vector3(-side * 0.38f, 2.32f, 0)));   // arm
+		lamp.AddChild(LightBox(new Vector3(0.34f, 0.07f, 0.2f), HeadMat, new Vector3(headX, 2.26f, 0)));      // glowing lamp
+		lamp.AddChild(new OmniLight3D
+		{
+			LightColor = new Color("#ffd9a0"),
+			LightEnergy = 2.2f,
+			OmniRange = 6.5f,
+			ShadowEnabled = false,
+			Position = new Vector3(headX, 2.1f, 0)
+		});
+		lamp.AddChild(new MeshInstance3D                                                                       // pool of light on the ground
+		{
+			Mesh = new CylinderMesh { TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.02f, RadialSegments = 20, Rings = 1 },
+			MaterialOverride = LightPoolMat,
+			Position = new Vector3(headX, 0.04f, 0),
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+		});
+		return lamp;
+	}
+
+	/// <summary>Headlights with a soft beam on the road, plus tail lights on moving traffic (jams add their own brake lights).</summary>
+	static void AddVehicleLights(VehicleInfo v, float dir, bool jam)
+	{
+		bool bike = v.Kind == "motorcycle" || v.Kind == "tricycle";
+		float y = bike ? 0.55f : 0.4f;
+		float lampZ = Math.Max(v.HalfW, 0.08f);
+
+		foreach (int sz in new[] { -1, 1 })
+		{
+			v.Node.AddChild(LightBox(new Vector3(0.06f, 0.1f, 0.14f), HeadMat, new Vector3(dir * (v.RearX + 0.02f), y, sz * lampZ)));
+			if (!jam)
+				v.Node.AddChild(LightBox(new Vector3(0.05f, 0.1f, 0.12f), TailMat, new Vector3(-dir * (v.RearX + 0.01f), 0.4f, sz * lampZ)));
+		}
+
+		float beamLength = bike ? 1.8f : 2.8f;
+		float beamWidth = bike ? 0.4f : 0.85f;
+		v.Node.AddChild(LightBox(new Vector3(beamLength, 0.02f, beamWidth), LightPoolMat,
+			new Vector3(dir * (v.RearX + 0.05f + beamLength / 2), 0.045f, 0)));
 	}
 
 	static Node3D MakeRoadSign(string text, Color background, Color foreground)
@@ -374,7 +467,14 @@ public partial class Lane : Node3D
 		return 0;
 	}
 
-	static VehicleInfo BuildVehicle(VKind k, float dir)
+	static VehicleInfo BuildVehicle(VKind k, float dir, bool jam = false)
+	{
+		var info = CreateVehicle(k, dir);
+		AddVehicleLights(info, dir, jam);
+		return info;
+	}
+
+	static VehicleInfo CreateVehicle(VKind k, float dir)
 	{
 		switch (k)
 		{
@@ -452,7 +552,7 @@ public partial class Lane : Node3D
 				if (JamGaps.Contains(x + j) || x + j > hi) { len = 1; break; }
 			if (len == 1 && CellsFor(kind) > 1) kind = PickVehicle(true); // a long vehicle doesn't fit: use a small one
 
-			var info = BuildVehicle(kind, dir);
+			var info = BuildVehicle(kind, dir, jam: true);
 			float cx = x + (len - 1) / 2f;
 			info.Node.Position = new Vector3(cx, 0, 0);
 			info.Node.Scale = new Vector3(info.Sx, 1, 1);

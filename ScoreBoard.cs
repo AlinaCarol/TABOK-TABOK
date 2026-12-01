@@ -32,6 +32,11 @@ public partial class ScoreBoard : Node
         title.AddThemeColorOverride("font_color", Gold);
         column.AddChild(title);
 
+        var sub = new Label { Text = "Score = how far you got (lanes crossed)", HorizontalAlignment = HorizontalAlignment.Center };
+        sub.AddThemeFontSizeOverride("font_size", 22);
+        sub.Modulate = new Color(1, 1, 1, 0.75f);
+        column.AddChild(sub);
+
         // the board
         var style = new StyleBoxFlat { BgColor = new Color(0.1f, 0.14f, 0.2f, 1f), BorderColor = new Color("#3a4a5c") };
         style.SetBorderWidthAll(4);

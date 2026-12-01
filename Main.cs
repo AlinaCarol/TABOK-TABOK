@@ -34,13 +34,14 @@ public partial class Main : Node3D
 	Tween toastTween;
 	int snacks;
 	Label streetEventLabel;
-	ColorRect blackout;
 	Control deathBox;
+	Label scoreSavedLabel;
 	Vector3 camFocus = new(0, 0, -2);
 	int nextRow = -4, maxRow, riverStreak, roadRunLength;
 	float idle;
 	int nextLandmarkRow = 6, landmarkEnd = -1, accidentBackup;
-	float streetEventTimer = 10f, dialogueTimer = 5f, streetMessageTime, blackoutTime, tanodWatchTime;
+	static readonly int[] StreetEventIds = { 0, 2, 3, 4, 5, 6 };   // event 1 (brownout) was removed for night time
+	float streetEventTimer = 10f, dialogueTimer = 5f, streetMessageTime, tanodWatchTime;
 	float chaserTime, chaserSpeed, inputDistractTime;
 	Node3D chaser;
 	bool chaserIsDog;
@@ -51,11 +52,20 @@ public partial class Main : Node3D
 	{
 		GetViewport().Msaa3D = Viewport.Msaa.Msaa4X; // smooths thin stripes so they stop shimmering
 		City.Current = City.PickNext(rng);           // a new place in Cebu every run
+		best = Math.Max(best, HighScores.Best());   // the saved leaderboard counts too
 		BuildEnvironment();
 		GenerateTo(20);
 
 		player = new Player();
 		AddChild(player);
+		player.AddChild(new OmniLight3D                                    // a little light so you can see yourself at night
+		{
+			LightColor = new Color("#fff1d0"),
+			LightEnergy = 1.1f,
+			OmniRange = 4.5f,
+			ShadowEnabled = false,
+			Position = new Vector3(0, 1.4f, 0)
+		});
 
 		eagle = new Eagle();
 		AddChild(eagle);
@@ -70,20 +80,29 @@ public partial class Main : Node3D
 
 	void BuildEnvironment()
 	{
+		// Night time in Cebu: deep blue sky, dim cool ambient light, a soft moon. The sidewalk lamps, headlights,
+		// windows and signs glow (bloom), and the moon casts no shadows so there is no shadow shimmer.
+		Color sky = City.Current.Sky;
 		var env = new Godot.Environment
 		{
 			BackgroundMode = Godot.Environment.BGMode.Color,
-			BackgroundColor = City.Current.Sky,
+			BackgroundColor = new Color(sky.R * 0.07f, sky.G * 0.10f, sky.B * 0.2f),
 			AmbientLightSource = Godot.Environment.AmbientSource.Color,
-			AmbientLightColor = Colors.White,
+			AmbientLightColor = new Color("#6f86c8"),
 			AmbientLightEnergy = 0.55f,
-			GlowEnabled = true,        // makes the warning lights, brake lights and flashers bloom
-			GlowIntensity = 0.7f,
-			GlowBloom = 0.05f,
-			GlowHdrThreshold = 1.6f
+			GlowEnabled = true,
+			GlowIntensity = 0.9f,
+			GlowBloom = 0.08f,
+			GlowHdrThreshold = 1.1f
 		};
 		AddChild(new WorldEnvironment { Environment = env });
-		AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-55, 35, 0), ShadowEnabled = true });
+		AddChild(new DirectionalLight3D
+		{
+			RotationDegrees = new Vector3(-55, 35, 0),
+			LightColor = new Color("#9db4ff"),
+			LightEnergy = 0.5f,
+			ShadowEnabled = false
+		});
 
 		camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = 13, Far = 120 };
 		AddChild(camera);
@@ -171,14 +190,6 @@ public partial class Main : Node3D
 		warnLabel.AddThemeConstantOverride("outline_size", 8);
 		layer.AddChild(warnLabel);
 
-		blackout = new ColorRect
-		{
-			Color = new Color(0, 0, 0, 0),
-			MouseFilter = Control.MouseFilterEnum.Ignore
-		};
-		blackout.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-		layer.AddChild(blackout);
-
 		streetEventLabel = new Label
 		{
 			HorizontalAlignment = HorizontalAlignment.Center,
@@ -224,6 +235,11 @@ public partial class Main : Node3D
 		deathScore.AddThemeFontSizeOverride("font_size", 26);
 		box.AddChild(deathScore);
 
+		scoreSavedLabel = new Label { HorizontalAlignment = HorizontalAlignment.Center };
+		scoreSavedLabel.AddThemeFontSizeOverride("font_size", 24);
+		scoreSavedLabel.AddThemeColorOverride("font_color", new Color("#ffd54f"));
+		box.AddChild(scoreSavedLabel);
+
 		var button = new Button
 		{
 			Text = "Play Again",
@@ -233,6 +249,16 @@ public partial class Main : Node3D
 		button.AddThemeFontSizeOverride("font_size", 28);
 		button.Pressed += Restart;
 		box.AddChild(button);
+
+		var scoresButton = new Button
+		{
+			Text = "High Scores",
+			FocusMode = Control.FocusModeEnum.None,
+			CustomMinimumSize = new Vector2(0, 48)
+		};
+		scoresButton.AddThemeFontSizeOverride("font_size", 24);
+		scoresButton.Pressed += () => GetTree().ChangeSceneToFile("res://ScoreBoard.tscn");   // opens the separate high score screen
+		box.AddChild(scoresButton);
 
 		var hint = new Label { Text = "or press R / Space   -   C to change character", HorizontalAlignment = HorizontalAlignment.Center };
 		hint.AddThemeFontSizeOverride("font_size", 18);
@@ -525,7 +551,7 @@ public partial class Main : Node3D
         streetEventTimer -= dt;
         if (streetEventTimer <= 0f)
         {
-        	TriggerStreetEvent(rng.Next(7));
+        	TriggerStreetEvent(StreetEventIds[rng.Next(StreetEventIds.Length)]);
         	streetEventTimer = 18f + (float)rng.NextDouble() * 14f;
         }
 
@@ -555,10 +581,6 @@ public partial class Main : Node3D
         	case 0:
         		ShowStreetMessage("HOY! TABI!", 2.5f);
         		SpawnEventNpcs(1, new[] { "HOY! TABI!" }, 4f);
-        		break;
-        	case 1:
-        		ShowStreetMessage("BROWNOUT!", 2.2f);
-        		blackoutTime = 2.2f;
         		break;
         	case 2:
         		if (StartChismis()) ShowStreetMessage("CHISMIS ALERT!", 2.5f);
@@ -604,16 +626,6 @@ public partial class Main : Node3D
         	streetEventLabel.Visible = streetMessageTime > 0f;
         }
 
-        if (blackoutTime > 0f)
-        {
-        	blackoutTime -= dt;
-        	float alpha = Mathf.Clamp(blackoutTime / 1.4f, 0f, 0.88f);
-        	blackout.Color = new Color(0, 0, 0, alpha);
-        }
-        else
-        {
-        	blackout.Color = new Color(0, 0, 0, 0);
-        }
     }
 
     bool SpawnEventNpcs(int count, string[] dialogue, float lifetime)
@@ -812,6 +824,25 @@ public partial class Main : Node3D
         deathTitle.Text = $"{title}\nNaku po!";
         deathScore.Text = $"{City.Current.Name}\nScore: {maxRow}    Best: {best}";
         deathBox.Visible = true;
+        SaveRun();
+    }
+
+    // ---------- high scores ----------
+
+    /// <summary>Saves this run (score = how far you got) under the name typed on the start screen.</summary>
+    void SaveRun()
+    {
+        if (maxRow <= 0)
+        {
+            scoreSavedLabel.Text = "Cross a few lanes to get on the board!";
+            return;
+        }
+
+        string name = HighScores.PlayerName.Length > 0 ? HighScores.PlayerName : "Player";
+        int rank = HighScores.Add(name, maxRow, City.Current.Name, Player.Character.ToString());
+        scoreSavedLabel.Text = rank <= HighScores.ShownCount
+            ? $"{HighScores.PlayerName}: #{rank} on the high scores!"
+            : $"{HighScores.PlayerName} saved - rank #{rank}";
     }
 
     // ---------- talking to the vendor ----------
@@ -846,7 +877,7 @@ public partial class Main : Node3D
         }
         else
         {
-            ShowToast("He's sold out!");
+			ShowToast("He's sold out!");
         }
     }
 
@@ -857,7 +888,7 @@ public partial class Main : Node3D
         toastTween?.Kill();
         toastTween = CreateTween();
         toastTween.TweenInterval(1.6);
-        toastTween.TweenProperty(toastLabel, "modulate:a", 0f, 0.6f);
+		toastTween.TweenProperty(toastLabel, "modulate:a", 0f, 0.6f);
     }
 
     void PlaceCamera()

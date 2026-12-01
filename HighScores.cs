@@ -27,7 +27,7 @@ public static class HighScores
     const int KeptCount = 50;                       // how many scores are remembered in total
     const int MaxNameLength = 12;
 
-    public static string LastName = "";             // prefilled in the name box next time
+    public static string PlayerName = "";           // typed on the character select screen; every run is saved under it
     public static long LastAddedId = -1;            // the board highlights this entry once
 
     static List<ScoreEntry> cache;
@@ -76,7 +76,7 @@ public static class HighScores
         cache.Add(entry);
         cache = Sorted(cache).Take(KeptCount).ToList();
 
-        LastName = name;
+        PlayerName = name;
         LastAddedId = entry.Id;
         Save();
         return cache.FindIndex(e => e.Id == entry.Id) + 1;
