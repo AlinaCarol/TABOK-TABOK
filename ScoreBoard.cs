@@ -9,6 +9,8 @@ public partial class ScoreBoard : Node
 
     public override void _Ready()
     {
+        GameAudio.Ensure(GetTree());
+GameAudio.PlayMusic("menu");
         long highlight = HighScores.LastAddedId;   // the run you just saved lights up
         HighScores.LastAddedId = -1;
 
@@ -111,9 +113,14 @@ public partial class ScoreBoard : Node
 
     static Button MakeButton(string text, System.Action onPressed)
     {
+        
         var button = new Button { Text = text, CustomMinimumSize = new Vector2(200, 54), FocusMode = Control.FocusModeEnum.None };
         button.AddThemeFontSizeOverride("font_size", 26);
-        button.Pressed += onPressed;
+        button.Pressed += () =>
+{
+    GameAudio.PlaySfx("click");
+    onPressed();
+};
         return button;
     }
 

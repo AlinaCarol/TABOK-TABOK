@@ -168,7 +168,7 @@ public partial class Lane : Node3D
 	//  NIGHT TIME: street lamps and vehicle lights
 	// =====================================================================
 
-	static StandardMaterial3D lightPoolMat, headMat, tailMat;
+	static StandardMaterial3D lightPoolMat, headMat, tailMat, dayLampMat, dayHeadMat, dayTailMat;
 
 	/// <summary>Soft additive light on the road: lamp pools and headlight beams.</summary>
 	static StandardMaterial3D LightPoolMat => lightPoolMat ??= new StandardMaterial3D
@@ -182,6 +182,11 @@ public partial class Lane : Node3D
 
 	static StandardMaterial3D EmissiveMat(Color c, float energy) =>
 		new StandardMaterial3D { AlbedoColor = c, EmissionEnabled = true, Emission = c, EmissionEnergyMultiplier = energy };
+
+	// the same lights switched off for the daytime
+	static StandardMaterial3D DayLampMat => dayLampMat ??= new StandardMaterial3D { AlbedoColor = new Color("#cfd8dc") };
+	static StandardMaterial3D DayHeadMat => dayHeadMat ??= new StandardMaterial3D { AlbedoColor = new Color("#e8e2b8") };
+	static StandardMaterial3D DayTailMat => dayTailMat ??= new StandardMaterial3D { AlbedoColor = new Color("#a82020") };
 
 	static StandardMaterial3D HeadMat => headMat ??= EmissiveMat(new Color("#fff4b8"), 4f);
 	static StandardMaterial3D TailMat => tailMat ??= EmissiveMat(new Color("#ff2a1a"), 2f);
@@ -216,38 +221,46 @@ public partial class Lane : Node3D
 		lamp.AddChild(Util.Box(new Vector3(0.09f, 2.3f, 0.09f), metal, new Vector3(0, 1.2f, 0)));            // pole
 		if (side != 0)
 			lamp.AddChild(Util.Box(new Vector3(0.78f, 0.07f, 0.07f), metal, new Vector3(-side * 0.38f, 2.32f, 0)));   // arm
-		lamp.AddChild(LightBox(new Vector3(0.34f, 0.07f, 0.2f), HeadMat, new Vector3(headX, 2.26f, 0)));      // glowing lamp
-		lamp.AddChild(new OmniLight3D
+		lamp.AddChild(LightBox(new Vector3(0.34f, 0.07f, 0.2f), TimeOfDay.Night ? HeadMat : DayLampMat, new Vector3(headX, 2.26f, 0)));      // glowing lamp
+		if (TimeOfDay.Night)
 		{
-			LightColor = new Color("#ffd9a0"),
-			LightEnergy = 2.2f,
-			OmniRange = 6.5f,
-			ShadowEnabled = false,
-			Position = new Vector3(headX, 2.1f, 0)
-		});
-		lamp.AddChild(new MeshInstance3D                                                                       // pool of light on the ground
-		{
-			Mesh = new CylinderMesh { TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.02f, RadialSegments = 20, Rings = 1 },
-			MaterialOverride = LightPoolMat,
-			Position = new Vector3(headX, 0.04f, 0),
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-		});
+			lamp.AddChild(new OmniLight3D
+			{
+				LightColor = new Color("#ffd9a0"),
+				LightEnergy = 2.2f,
+				OmniRange = 6.5f,
+				ShadowEnabled = false,
+				Position = new Vector3(headX, 2.1f, 0)
+			});
+			lamp.AddChild(new MeshInstance3D                                                                   // pool of light on the ground
+			{
+				Mesh = new CylinderMesh { TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.02f, RadialSegments = 20, Rings = 1 },
+				MaterialOverride = LightPoolMat,
+				Position = new Vector3(headX, 0.04f, 0),
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			});
+		}
 		return lamp;
 	}
 
 	/// <summary>Headlights with a soft beam on the road, plus tail lights on moving traffic (jams add their own brake lights).</summary>
 	static void AddVehicleLights(VehicleInfo v, float dir, bool jam)
 	{
+		bool night = TimeOfDay.Night;
 		bool bike = v.Kind == "motorcycle" || v.Kind == "tricycle";
 		float y = bike ? 0.55f : 0.4f;
 		float lampZ = Math.Max(v.HalfW, 0.08f);
+		var head = night ? HeadMat : DayHeadMat;
+		var tail = night ? TailMat : DayTailMat;
 
 		foreach (int sz in new[] { -1, 1 })
 		{
-			v.Node.AddChild(LightBox(new Vector3(0.06f, 0.1f, 0.14f), HeadMat, new Vector3(dir * (v.RearX + 0.02f), y, sz * lampZ)));
+			v.Node.AddChild(LightBox(new Vector3(0.06f, 0.1f, 0.14f), head, new Vector3(dir * (v.RearX + 0.02f), y, sz * lampZ)));
 			if (!jam)
-				v.Node.AddChild(LightBox(new Vector3(0.05f, 0.1f, 0.12f), TailMat, new Vector3(-dir * (v.RearX + 0.01f), 0.4f, sz * lampZ)));
+				v.Node.AddChild(LightBox(new Vector3(0.05f, 0.1f, 0.12f), tail, new Vector3(-dir * (v.RearX + 0.01f), 0.4f, sz * lampZ)));
 		}
+
+		if (!night) return;                                       // no beams on the road in daylight
 
 		float beamLength = bike ? 1.8f : 2.8f;
 		float beamWidth = bike ? 0.4f : 0.85f;
@@ -1281,10 +1294,12 @@ public partial class Lane : Node3D
 				h.Timer -= dt;
 				if (h.Timer <= 0f)
 				{
+					
 					h.Label.Text = BeepWords[Rng.Next(BeepWords.Length)];
 					h.Label.Visible = true;
 					h.Show = 0.8f;
 					h.Timer = 2f + Rf() * 5f;
+					GameAudio.PlaySfx("honk");
 				}
 			}
 		}
@@ -1331,6 +1346,25 @@ public partial class Lane : Node3D
 		return null;
 	}
 
+	/// <summary>The vehicle of that kind near px (for a speech bubble), or null.</summary>
+	public Node3D NearbyVehicleNode(float px, float distance, string kind)
+	{
+		foreach (var m in movers)
+			if (m.Kind == kind && Math.Abs(m.Node.Position.X - px) <= m.HalfLen + distance) return m.Node;
+		return null;
+	}
+
+	/// <summary>The people standing on this sidewalk (so one of them can speak).</summary>
+	public IEnumerable<Node3D> PersonNodes
+	{
+		get
+		{
+			foreach (var p in people) yield return p.Root;
+		}
+	}
+
+	public Node3D ReversedTricycle { get; private set; }
+
 	public bool ReverseTricycle()
 	{
 		var tricycles = movers.FindAll(m => m.Kind == "tricycle" && m.ReverseTimer <= 0f);
@@ -1339,6 +1373,7 @@ public partial class Lane : Node3D
 		var tricycle = tricycles[Rng.Next(tricycles.Count)];
 		tricycle.Speed = -tricycle.NormalSpeed * 1.35f;
 		tricycle.ReverseTimer = 3f;
+		ReversedTricycle = tricycle.Node;
 		return true;
 	}
 

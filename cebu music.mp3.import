@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://d4gfsno715bbr"
+path="res://.godot/imported/cebu music.mp3-359c9a7880e14073c36ac1ebdcc43656.mp3str"
+
+[deps]
+
+source_file="res://Assets/audio/cebu music.mp3"
+dest_files=["res://.godot/imported/cebu music.mp3-359c9a7880e14073c36ac1ebdcc43656.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -25,6 +25,22 @@ public partial class Main : Node3D
 	readonly List<TahoMan> tahoMen = new();
 	readonly List<EventNpc> eventNpcs = new();
 
+	// landmarks you can walk into
+	sealed class DoorInfo { public string Key; public InteriorTheme Theme; }
+	readonly Dictionary<int, DoorInfo> doors = new();      // landmark center row -> its door
+	readonly HashSet<int> clearedDoors = new();             // doors whose far exit you already reached (the bonus is once each)
+	Interior interior;
+	int doorRow;
+	const int InteriorBonus = 10;
+
+	// score = how far you got (steps) + bonus from walking through landmarks
+	int bonus;
+	int Score => maxRow + bonus;
+	bool InInterior => interior != null;
+	bool trophyAwarded;
+	PanelContainer trophyPopup;
+	TextureRect trophyIcon;
+
 	Player player;
 	Eagle eagle;
 	Camera3D camera;
@@ -50,15 +66,20 @@ public partial class Main : Node3D
 
 	public override void _Ready()
 	{
+		GameAudio.Ensure(GetTree());
 		GetViewport().Msaa3D = Viewport.Msaa.Msaa4X; // smooths thin stripes so they stop shimmering
 		City.Current = City.PickNext(rng);           // a new place in Cebu every run
-		best = Math.Max(best, HighScores.Best());   // the saved leaderboard counts too
+		TimeOfDay.PickNext(rng);                    // day or night, random every run
+		GameAudio.PlayStreetMusicForCity(City.Current.Name);
+		best = Math.Max(best, HighScores.Best());   // the saved leaderboard counts too // the saved leaderboard counts too
+		ScoreWindow.Ensure(GetTree());              // the scoreboard opens in its own window next to the game
 		BuildEnvironment();
 		GenerateTo(20);
 
 		player = new Player();
 		AddChild(player);
-		player.AddChild(new OmniLight3D                                    // a little light so you can see yourself at night
+		if (TimeOfDay.Night)
+			player.AddChild(new OmniLight3D                                    // a little light so you can see yourself at night
 		{
 			LightColor = new Color("#fff1d0"),
 			LightEnergy = 1.1f,
@@ -80,29 +101,40 @@ public partial class Main : Node3D
 
 	void BuildEnvironment()
 	{
-		// Night time in Cebu: deep blue sky, dim cool ambient light, a soft moon. The sidewalk lamps, headlights,
-		// windows and signs glow (bloom), and the moon casts no shadows so there is no shadow shimmer.
+		// Day or night, picked at random for every run.
+		// Night: deep blue sky, soft moon with no shadows (no shimmer), and the lamps, headlights, windows and signs glow.
+		// Day: bright sky and a sun with one steady shadow map.
 		Color sky = City.Current.Sky;
+		bool night = TimeOfDay.Night;
+
 		var env = new Godot.Environment
 		{
 			BackgroundMode = Godot.Environment.BGMode.Color,
-			BackgroundColor = new Color(sky.R * 0.07f, sky.G * 0.10f, sky.B * 0.2f),
+			BackgroundColor = night ? new Color(sky.R * 0.07f, sky.G * 0.10f, sky.B * 0.2f) : sky,
 			AmbientLightSource = Godot.Environment.AmbientSource.Color,
-			AmbientLightColor = new Color("#6f86c8"),
+			AmbientLightColor = night ? new Color("#6f86c8") : Colors.White,
 			AmbientLightEnergy = 0.55f,
 			GlowEnabled = true,
-			GlowIntensity = 0.9f,
-			GlowBloom = 0.08f,
-			GlowHdrThreshold = 1.1f
+			GlowIntensity = night ? 0.9f : 0.7f,
+			GlowBloom = night ? 0.08f : 0.05f,
+			GlowHdrThreshold = night ? 1.1f : 1.6f
 		};
 		AddChild(new WorldEnvironment { Environment = env });
-		AddChild(new DirectionalLight3D
+
+		var sun = new DirectionalLight3D { RotationDegrees = new Vector3(-55, 35, 0) };
+		if (night)
 		{
-			RotationDegrees = new Vector3(-55, 35, 0),
-			LightColor = new Color("#9db4ff"),
-			LightEnergy = 0.5f,
-			ShadowEnabled = false
-		});
+			sun.LightColor = new Color("#9db4ff");
+			sun.LightEnergy = 0.5f;
+			sun.ShadowEnabled = false;
+		}
+		else
+		{
+			sun.ShadowEnabled = true;
+			sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;   // one shadow map, so shadows don't shimmer
+			sun.DirectionalShadowMaxDistance = 70f;
+		}
+		AddChild(sun);
 
 		camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = 13, Far = 120 };
 		AddChild(camera);
@@ -146,8 +178,56 @@ public partial class Main : Node3D
 		toastLabel.AddThemeConstantOverride("outline_size", 8);
 		layer.AddChild(toastLabel);
 
+		// trophy for reaching 1000 steps
+		var trophyTexture = ResourceLoader.Exists("res://Assets/Icons/trophy.png") ? GD.Load<Texture2D>("res://Assets/Icons/trophy.png") : null;
+
+		trophyIcon = new TextureRect
+		{
+			Texture = trophyTexture,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+			CustomMinimumSize = new Vector2(44, 44),
+			Position = new Vector2(20, 58),
+			Visible = false
+		};
+		layer.AddChild(trophyIcon);
+
+		var popupStyle = new StyleBoxFlat { BgColor = new Color(0.1f, 0.14f, 0.2f, 0.95f), BorderColor = new Color("#ffd54f") };
+		popupStyle.SetBorderWidthAll(4);
+		popupStyle.SetCornerRadiusAll(16);
+		popupStyle.SetContentMarginAll(16);
+
+		trophyPopup = new PanelContainer { Visible = false };
+		trophyPopup.AddThemeStyleboxOverride("panel", popupStyle);
+		var popupRow = new HBoxContainer();
+		popupRow.AddThemeConstantOverride("separation", 16);
+		trophyPopup.AddChild(popupRow);
+		popupRow.AddChild(new TextureRect
+		{
+			Texture = trophyTexture,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+			CustomMinimumSize = new Vector2(110, 110)
+		});
+		var popupText = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+		var popupTitle = new Label { Text = "TROPHY UNLOCKED!" };
+		popupTitle.AddThemeFontSizeOverride("font_size", 36);
+		popupTitle.AddThemeColorOverride("font_color", new Color("#ffd54f"));
+		popupText.AddChild(popupTitle);
+		var popupSub = new Label { Text = $"{HighScores.TrophyScore} steps - Mabuhay!" };
+		popupSub.AddThemeFontSizeOverride("font_size", 24);
+		popupText.AddChild(popupSub);
+		popupRow.AddChild(popupText);
+
+		var popupHolder = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		popupHolder.SetAnchorsPreset(Control.LayoutPreset.TopWide);
+		popupHolder.OffsetTop = 90;
+		popupHolder.OffsetBottom = 240;
+		popupHolder.AddChild(trophyPopup);
+		layer.AddChild(popupHolder);
+
 		// which place are we in?
-		var cityLabel = new Label { Text = City.Current.Name, HorizontalAlignment = HorizontalAlignment.Right };
+		var cityLabel = new Label { Text = $"{City.Current.Name}  -  {TimeOfDay.Name}", HorizontalAlignment = HorizontalAlignment.Right };
 		cityLabel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
 		cityLabel.OffsetTop = 12;
 		cityLabel.OffsetBottom = 52;
@@ -157,7 +237,7 @@ public partial class Main : Node3D
 
 		var banner = new Label
 		{
-			Text = $"WELCOME TO {City.Current.Name.ToUpper()}!\n{City.Current.Tagline}",
+			Text = $"WELCOME TO {City.Current.Name.ToUpper()}!\n{City.Current.Tagline}  ({TimeOfDay.Name})",
 			HorizontalAlignment = HorizontalAlignment.Center,
 			VerticalAlignment = VerticalAlignment.Center
 		};
@@ -242,7 +322,7 @@ public partial class Main : Node3D
 
 		var button = new Button
 		{
-			Text = "Play Again",
+			Text = "Play Again (player select)",
 			FocusMode = Control.FocusModeEnum.None,
 			CustomMinimumSize = new Vector2(0, 56)
 		};
@@ -257,10 +337,10 @@ public partial class Main : Node3D
 			CustomMinimumSize = new Vector2(0, 48)
 		};
 		scoresButton.AddThemeFontSizeOverride("font_size", 24);
-		scoresButton.Pressed += () => GetTree().ChangeSceneToFile("res://ScoreBoard.tscn");   // opens the separate high score screen
+		scoresButton.Pressed += () => ScoreWindow.Focus(GetTree());   // brings the scoreboard window to the front
 		box.AddChild(scoresButton);
 
-		var hint = new Label { Text = "or press R / Space   -   C to change character", HorizontalAlignment = HorizontalAlignment.Center };
+		var hint = new Label { Text = "Space / R: back to player select   -   C: change player", HorizontalAlignment = HorizontalAlignment.Center };
 		hint.AddThemeFontSizeOverride("font_size", 18);
 		hint.Modulate = new Color(1, 1, 1, 0.6f);
 		box.AddChild(hint);
@@ -268,11 +348,13 @@ public partial class Main : Node3D
 
 	void UpdateHud()
 	{
-		scoreLabel.Text = $"Score: {maxRow}    Best: {best}";
+		best = Math.Max(best, Score);
+		scoreLabel.Text = $"Score: {Score}    Best: {best}";
 		snackLabel.Text = $"{City.Current.ItemName}: {snacks}";
+		CheckTrophy();
 	}
 
-	void Restart() => GetTree().ReloadCurrentScene(); // no limit on restarts
+	void Restart() => GetTree().ChangeSceneToFile("res://Select.tscn");   // every retake goes back to player select
 
 	// ---------- world generation ----------
 
@@ -295,61 +377,61 @@ public partial class Main : Node3D
 			if (inLandmarkZone) { type = LaneType.Grass; riverStreak = 0; } // sidewalk plaza in front of every landmark: no traffic runs through it
 			bool clear = type == LaneType.Grass && row >= 4 && rng.NextDouble() < 0.10;               // some sidewalks are the taho man's street
 
-            // roads: normal traffic, a jam, or an accident (jams back up behind accidents)
-            var mode = RoadMode.Flow;
-            if (type == LaneType.Road)
-            {
-                double m = rng.NextDouble();
-                if (accidentBackup > 0 && m < 0.85) { mode = RoadMode.Jam; accidentBackup--; }
-                else if (m < City.Current.AccidentChance) { mode = RoadMode.Accident; accidentBackup = rng.Next(1, 3); }
-                else if (m < City.Current.AccidentChance + City.Current.JamChance) mode = RoadMode.Jam;
-            }
+			// roads: normal traffic, a jam, or an accident (jams back up behind accidents)
+			var mode = RoadMode.Flow;
+			if (type == LaneType.Road)
+			{
+				double m = rng.NextDouble();
+				if (accidentBackup > 0 && m < 0.85) { mode = RoadMode.Jam; accidentBackup--; }
+				else if (m < City.Current.AccidentChance) { mode = RoadMode.Accident; accidentBackup = rng.Next(1, 3); }
+				else if (m < City.Current.AccidentChance + City.Current.JamChance) mode = RoadMode.Jam;
+			}
 
-            // keep jam gaps passable: the row after a jam must leave the gap open, and jam rows line up
-            lanes.TryGetValue(row - 1, out var prev);
-            var jamGaps = prev != null && prev.Type == LaneType.Road && prev.Mode == RoadMode.Jam ? prev.JamGaps : null;
-            int hint = int.MinValue;
-            if (jamGaps != null) foreach (int g in jamGaps) { hint = g; break; }
+			// keep jam gaps passable: the row after a jam must leave the gap open, and jam rows line up
+			lanes.TryGetValue(row - 1, out var prev);
+			var jamGaps = prev != null && prev.Type == LaneType.Road && prev.Mode == RoadMode.Jam ? prev.JamGaps : null;
+			int hint = int.MinValue;
+			if (jamGaps != null) foreach (int g in jamGaps) { hint = g; break; }
 
-            var lane = new Lane { Mode = mode, KeepFree = jamGaps, AvoidCells = prev?.Blocked, GapHint = hint };
-            lane.Init(type, row, clear, inLandmarkZone);
-            AddChild(lane);
-            if (type == LaneType.Grass && prev?.Type == LaneType.River)
-            	lane.FaceWavingPeopleAwayFromWater(waterAhead: false);
-            if (type == LaneType.River && prev?.Type == LaneType.Grass)
-            	prev.FaceWavingPeopleAwayFromWater(waterAhead: true);
-            lanes[row] = lane;
-            nextRow++;
+			var lane = new Lane { Mode = mode, KeepFree = jamGaps, AvoidCells = prev?.Blocked, GapHint = hint };
+			lane.Init(type, row, clear, inLandmarkZone);
+			AddChild(lane);
+			if (type == LaneType.Grass && prev?.Type == LaneType.River)
+				lane.FaceWavingPeopleAwayFromWater(waterAhead: false);
+			if (type == LaneType.River && prev?.Type == LaneType.Grass)
+				prev.FaceWavingPeopleAwayFromWater(waterAhead: true);
+			lanes[row] = lane;
+			nextRow++;
 
-            if (type == LaneType.Road)
-            {
-            	roadRunLength++;
-            }
-            else
-            {
-            	if (roadRunLength == 4)
-            		for (int crossingRow = row - roadRunLength; crossingRow < row; crossingRow++)
-            			if (lanes.TryGetValue(crossingRow, out var crossingLane))
-            				crossingLane.MarkPedestrianCrossing();
-            	roadRunLength = 0;
-            }
+			if (type == LaneType.Road)
+			{
+				roadRunLength++;
+			}
+			else
+			{
+				if (roadRunLength == 4)
+					for (int crossingRow = row - roadRunLength; crossingRow < row; crossingRow++)
+						if (lanes.TryGetValue(crossingRow, out var crossingLane))
+							crossingLane.MarkPedestrianCrossing();
+				roadRunLength = 0;
+			}
 
-            if (type == LaneType.Grass && row >= 3) TrySpawnPedestrians(row);
-            if (clear) SpawnTaho(row);
-        }
-    }
+			if (type == LaneType.Grass && row >= 3) TrySpawnPedestrians(row);
+			if (clear) SpawnTaho(row);
+		}
+	}
 
-    void SpawnTaho(int row)
-    {
-        var taho = new TahoMan();
-        AddChild(taho);
-        taho.Init(row, () => player);
-        tahoMen.Add(taho);
-    }
+	void SpawnTaho(int row)
+	{
+		var taho = new TahoMan();
+		AddChild(taho);
+		taho.Init(row, () => player);
+		tahoMen.Add(taho);
+	}
 
-    void SpawnLandmark(int centerRow)
-    {
-        if (landmarkBag.Count == 0)
+	void SpawnLandmark(int centerRow)
+	{
+		if (landmarkBag.Count == 0)
 			landmarkBag.AddRange(City.Current.Landmarks.OrderBy(_ => rng.Next())); // shuffled so they don't repeat back to back
 
 		string key = landmarkBag[^1];
@@ -358,6 +440,7 @@ public partial class Main : Node3D
 		var building = Landmarks.Build(key);
 		building.Position = new Vector3(Lane.MaxX + 1.5f, 0, -centerRow);
 		AddChild(building);
+		doors[centerRow] = new DoorInfo { Key = key, Theme = Interior.ThemeFor(key) };   // hop on the gold tile, press E
 		landmarks.Add((building, centerRow));
 	}
 
@@ -422,6 +505,7 @@ public partial class Main : Node3D
 		foreach (var lm in landmarks.Where(l => l.Row < maxRow - 12).ToList())
 		{
 			lm.Node.QueueFree();
+			doors.Remove(lm.Row);
 			landmarks.Remove(lm);
 		}
 		foreach (var taho in tahoMen.Where(t => t.Row < maxRow - 10).ToList())
@@ -464,25 +548,26 @@ public partial class Main : Node3D
 			case Key.S: case Key.Down:  TryMove(0, -1); break;
 			case Key.A: case Key.Left:  TryMove(-1, 0); break;
 			case Key.D: case Key.Right: TryMove(1, 0); break;
-			case Key.E: TryTalk(); break;
+			case Key.E: if (!TryEnterDoor()) TryTalk(); break;
 		}
 	}
 
 	void TryMove(int dx, int dr)
 	{
 		if (!player.Alive || player.Hopping) return;
+		if (InInterior) { TryMoveInterior(dx, dr); return; }
 
 		int newRow = player.Row + dr;
 		int newX = Mathf.RoundToInt(player.Position.X) + dx;
 
-		if (Math.Abs(newX) > Lane.MaxX) return;
+		if (Math.Abs(newX) > Lane.MaxX && !(newX == Lane.MaxX + 1 && doors.ContainsKey(newRow))) return;   // the door tile sits just past the edge
 		if (newRow < maxRow - 4) return;                       // can't retreat too far
-        if (!lanes.TryGetValue(newRow, out var lane)) return;
-        if (lane.Blocked.Contains(newX)) return;               // person / sign / bin / hut
-        foreach (var taho in tahoMen)                          // the taho man is solid too
-            if (taho.Row == newRow && Math.Abs(taho.Position.X - newX) < 1.9f) return;
-        foreach (var walker in pedestrians)                    // pedestrians are solid too
-            if (walker.BlocksCell(newRow, newX)) return;
+		if (!lanes.TryGetValue(newRow, out var lane)) return;
+		if (lane.Blocked.Contains(newX)) return;               // person / sign / bin / hut
+		foreach (var taho in tahoMen)                          // the taho man is solid too
+			if (taho.Row == newRow && Math.Abs(taho.Position.X - newX) < 1.9f) return;
+		foreach (var walker in pedestrians)                    // pedestrians are solid too
+			if (walker.BlocksCell(newRow, newX)) return;
 
 		if (lane.Type == LaneType.Road)
 		{
@@ -491,7 +576,7 @@ public partial class Main : Node3D
 			{
 				tanodWatchTime = 0f;
 				SpawnChaser(dog: false);
-				ShowStreetMessage("Barangay Tanod! Hoy, bawal tumawid diyan!", 2.5f);
+				SayFrom(chaser, "Barangay Tanod! Hoy, bawal tumawid diyan!", 2.5f, 1.9f);
 			}
 			else if (!lane.IsClear(newX, 0f, 0.35f))
 			{
@@ -499,123 +584,153 @@ public partial class Main : Node3D
 			}
 		}
 
-        float yaw = dr > 0 ? 0 : dr < 0 ? Mathf.Pi : dx < 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
-        player.StartHop(new Vector3(newX, 0, -newRow), yaw, newRow);
-
+		float yaw = dr > 0 ? 0 : dr < 0 ? Mathf.Pi : dx < 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
+		player.StartHop(new Vector3(newX, 0, -newRow), yaw, newRow);
+GameAudio.PlaySfx("hop");
 		if (lane.Type == LaneType.Grass && lane.HasPersonNear(newX, 1.6f))
-			ShowStreetMessage("Tabi-tabi po!", 1.6f);
+			SayFrom(player, "Tabi-tabi po!", 1.6f, player.BubbleHeight);
 
-        if (newRow > maxRow)
-        {
-            maxRow = newRow;
-            best = Math.Max(best, maxRow);
-            idle = 0;
-            eagle.Stop(); // moving forward scares the eagle off
-            UpdateHud();
-            GenerateTo(maxRow + 20);
-            CullLanes();
-        }
+		if (newRow > maxRow)
+		{
+			maxRow = newRow;
+			best = Math.Max(best, maxRow);
+			idle = 0;
+			eagle.Stop(); // moving forward scares the eagle off
+			UpdateHud();
+			GenerateTo(maxRow + 20);
+			CullLanes();
+		}
+	}
+
+	// ---------- game loop ----------
+
+	public override void _Process(double delta)
+	{
+		float dt = (float)delta;
+
+		if (InInterior) { ProcessInterior(dt); return; }
+
+		if (player.Alive)
+		{
+			CheckHazards(dt);
+			if (player.Alive) UpdateStreetEvents(dt);
+			if (player.Alive) UpdateChaser(dt);
+
+			if (player.Alive) idle += dt;
+			if (player.Alive && idle > EagleWarnTime && !eagle.Active)
+			{
+				GameAudio.PlaySfx("alert");
+				eagle.Swoop(player.Position + new Vector3(8, 10, -12), () => player.Position + new Vector3(0, 0.5f, 0));
+			}
+		}
+
+		if (eagle.Carrying) player.Position = eagle.Position + new Vector3(0, -0.7f, 0);
+		warnLabel.Visible = player.Alive && eagle.Swooping;
+		UpdateTalkTarget();
+		UpdateStreetVisuals(dt);
+		UpdateEventNpcs(dt);
+
+		// smooth camera follow
+		var focus = new Vector3(player.Position.X, 0, player.Position.Z - 2f);
+		camFocus = camFocus.Lerp(focus, 1f - Mathf.Exp(-3.5f * dt));
+		PlaceCamera();
+	}
+
+	void UpdateStreetEvents(float dt)
+	{
+		streetEventTimer -= dt;
+		if (streetEventTimer <= 0f)
+		{
+			TriggerStreetEvent(StreetEventIds[rng.Next(StreetEventIds.Length)]);
+			streetEventTimer = 18f + (float)rng.NextDouble() * 14f;
+		}
+
+		if (tanodWatchTime > 0f) tanodWatchTime -= dt;
+		if (inputDistractTime > 0f) inputDistractTime -= dt;
+
+		dialogueTimer -= dt;
+		if (dialogueTimer <= 0f)
+		{
+			dialogueTimer = 6f + (float)rng.NextDouble() * 5f;
+			foreach (int row in new[] { player.Row - 1, player.Row + 1 })
+			{
+				if (lanes.TryGetValue(row, out var lane) && lane.Type == LaneType.Road &&
+					lane.NearbyVehicleKind(player.Position.X, 3f) == "jeepney")
+				{
+					SayFrom(lane.NearbyVehicleNode(player.Position.X, 3f, "jeepney"), "Libre sakay!", 1.8f, 1.5f);
+					break;
+				}
+			}
+		}
+	}
+
+	void TriggerStreetEvent(int eventId)
+	{
+		switch (eventId)
+		{
+			case 0:
+				SpawnEventNpcs(1, new[] { "HOY! TABI!" }, 4f);
+				break;
+			case 2:
+				StartChismis();   // the gossipers speak for themselves
+				break;
+			case 3:
+				SpawnEventNpcs(1, new[] { "La-la-la!\nVIDEOKE NIGHT!" }, 5f);
+				inputDistractTime = 0.35f;
+				break;
+			case 4:
+				if (!SpawnEventNpcs(1, new[] { "Barangay Tanod:\nUse the marked crossing!" }, 6f)) SayNearby("Barangay Tanod: Use the marked crossing!", 3f);
+				tanodWatchTime = 12f;
+				break;
+			case 5:
+	GameAudio.PlaySfx("bark");
+	ShowStreetMessage("ASONG KALYE!", 2.5f);
+	SpawnChaser(dog: true);
+	break;
+			default:
+				bool reversed = false;
+				Node3D trike = null;
+				foreach (var lane in lanes.Values
+					.Where(l => l.Type == LaneType.Road)
+					.OrderBy(l => Math.Abs(l.Row - player.Row)))
+				{
+					if (lane.ReverseTricycle()) { reversed = true; trike = lane.ReversedTricycle; break; }
+				}
+				SayFrom(trike, reversed ? "TRICYCLE SPECIAL! Walang preno!" : "TRICYCLE SPECIAL!", 2.5f, 1.5f);
+				break;
+		}
+	}
+
+	void ShowStreetMessage(string text, float duration) => SayNearby(text, duration);
+
+	// ---------- speech bubbles over heads ----------
+
+	/// <summary>Puts the line in a bubble over this speaker's head (a nearby NPC says it if there is no speaker).</summary>
+    void SayFrom(Node3D speaker, string text, float seconds, float height = 1.95f)
+    {
+        if (speaker == null || !GodotObject.IsInstanceValid(speaker)) { SayNearby(text, seconds); return; }
+        SpeechBubble.SayOn(speaker, text, seconds, height);
     }
 
-    // ---------- game loop ----------
-
-    public override void _Process(double delta)
+    /// <summary>Someone you can see says it: a pedestrian or a person on the sidewalk. If nobody is around, you say it.</summary>
+    void SayNearby(string text, float seconds)
     {
-        float dt = (float)delta;
+        var candidates = new List<Node3D>();
 
-        if (player.Alive)
+        void Consider(Node3D n)
         {
-            CheckHazards(dt);
-            if (player.Alive) UpdateStreetEvents(dt);
-            if (player.Alive) UpdateChaser(dt);
-
-            if (player.Alive) idle += dt;
-            if (player.Alive && idle > EagleWarnTime && !eagle.Active)
-                eagle.Swoop(player.Position + new Vector3(8, 10, -12), () => player.Position + new Vector3(0, 0.5f, 0));
+            if (n == null || !GodotObject.IsInstanceValid(n) || !n.IsInsideTree()) return;
+            Vector3 d = n.GlobalPosition - player.GlobalPosition;
+            if (Math.Abs(d.X) <= 9f && d.Z <= 3f && d.Z >= -12f) candidates.Add(n);
         }
 
-        if (eagle.Carrying) player.Position = eagle.Position + new Vector3(0, -0.7f, 0);
-        warnLabel.Visible = player.Alive && eagle.Swooping;
-        UpdateTalkTarget();
-        UpdateStreetVisuals(dt);
-        UpdateEventNpcs(dt);
+        foreach (var ped in pedestrians) Consider(ped);
+        foreach (var lane in lanes.Values)
+            if (lane.Type == LaneType.Grass && Math.Abs(lane.Row - player.Row) <= 7)
+                foreach (var person in lane.PersonNodes) Consider(person);
 
-        // smooth camera follow
-        var focus = new Vector3(player.Position.X, 0, player.Position.Z - 2f);
-        camFocus = camFocus.Lerp(focus, 1f - Mathf.Exp(-3.5f * dt));
-        PlaceCamera();
-    }
-
-    void UpdateStreetEvents(float dt)
-    {
-        streetEventTimer -= dt;
-        if (streetEventTimer <= 0f)
-        {
-        	TriggerStreetEvent(StreetEventIds[rng.Next(StreetEventIds.Length)]);
-        	streetEventTimer = 18f + (float)rng.NextDouble() * 14f;
-        }
-
-        if (tanodWatchTime > 0f) tanodWatchTime -= dt;
-        if (inputDistractTime > 0f) inputDistractTime -= dt;
-
-        dialogueTimer -= dt;
-        if (dialogueTimer <= 0f)
-        {
-        	dialogueTimer = 6f + (float)rng.NextDouble() * 5f;
-        	foreach (int row in new[] { player.Row - 1, player.Row + 1 })
-        	{
-        		if (lanes.TryGetValue(row, out var lane) && lane.Type == LaneType.Road &&
-        			lane.NearbyVehicleKind(player.Position.X, 3f) == "jeepney")
-        		{
-        			ShowStreetMessage("Libre sakay!", 1.8f);
-        			break;
-        		}
-        	}
-        }
-    }
-
-    void TriggerStreetEvent(int eventId)
-    {
-        switch (eventId)
-        {
-        	case 0:
-        		ShowStreetMessage("HOY! TABI!", 2.5f);
-        		SpawnEventNpcs(1, new[] { "HOY! TABI!" }, 4f);
-        		break;
-        	case 2:
-        		if (StartChismis()) ShowStreetMessage("CHISMIS ALERT!", 2.5f);
-        		break;
-        	case 3:
-        		ShowStreetMessage("VIDEOKE NIGHT!", 2.8f);
-        		SpawnEventNpcs(1, new[] { "La-la-la!" }, 5f);
-        		inputDistractTime = 0.35f;
-        		break;
-        	case 4:
-        		ShowStreetMessage("BARANGAY TANOD: Use the marked crossing!", 3f);
-        		tanodWatchTime = 12f;
-        		break;
-        	case 5:
-        		ShowStreetMessage("ASONG KALYE!", 2.5f);
-        		SpawnChaser(dog: true);
-        		break;
-        	default:
-        		bool reversed = false;
-        		foreach (var lane in lanes.Values
-        			.Where(l => l.Type == LaneType.Road)
-        			.OrderBy(l => Math.Abs(l.Row - player.Row)))
-        		{
-        			if (lane.ReverseTricycle()) { reversed = true; break; }
-        		}
-        		ShowStreetMessage(reversed ? "TRICYCLE SPECIAL! Walang preno!" : "TRICYCLE SPECIAL!", 2.5f);
-        		break;
-        }
-    }
-
-    void ShowStreetMessage(string text, float duration)
-    {
-        streetEventLabel.Text = text;
-        streetEventLabel.Visible = true;
-        streetMessageTime = duration;
+        if (candidates.Count > 0) SpeechBubble.SayOn(candidates[rng.Next(candidates.Count)], text, seconds);
+        else SpeechBubble.SayOn(player, text, seconds, player.BubbleHeight);
     }
 
     void UpdateStreetVisuals(float dt)
@@ -700,17 +815,7 @@ public partial class Main : Node3D
         npc.AddChild(Util.Box(new Vector3(0.34f, 0.09f, 0.34f), new Color("#2b1d14"), new Vector3(0, 1.2f, 0)));
         npc.AddChild(Util.Box(new Vector3(0.14f, 0.34f, 0.16f), new Color("#34495e"), new Vector3(-0.11f, 0.19f, 0)));
         npc.AddChild(Util.Box(new Vector3(0.14f, 0.34f, 0.16f), new Color("#34495e"), new Vector3(0.11f, 0.19f, 0)));
-        npc.AddChild(new Label3D
-        {
-        	Text = dialogue,
-        	FontSize = 24,
-        	PixelSize = 0.008f,
-        	OutlineSize = 5,
-        	OutlineModulate = Colors.Black,
-        	Modulate = Colors.White,
-        	Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-        	Position = new Vector3(0, 1.65f, 0)
-        });
+        SpeechBubble.SayOn(npc, dialogue, 999f, 1.7f);   // a speech bubble over their head while they stand there
         return npc;
     }
 
@@ -818,31 +923,157 @@ public partial class Main : Node3D
     {
         if (!player.Alive) return;
         player.Alive = false;
+		GameAudio.PlaySfx("hit");
         if (!byEagle) eagle.Stop();
         if (squash) player.Scale = new Vector3(1.3f, 0.08f, 1.3f);
 
         deathTitle.Text = $"{title}\nNaku po!";
-        deathScore.Text = $"{City.Current.Name}\nScore: {maxRow}    Best: {best}";
+        deathScore.Text = $"{City.Current.Name}\nScore: {Score}    Best: {best}";
         deathBox.Visible = true;
         SaveRun();
     }
 
     // ---------- high scores ----------
 
-    /// <summary>Saves this run (score = how far you got) under the name typed on the start screen.</summary>
+    /// <summary>Saves this run (score = how far you got). Each name is on the board once, with its best score.</summary>
     void SaveRun()
     {
-        if (maxRow <= 0)
+        if (Score <= 0)
         {
             scoreSavedLabel.Text = "Cross a few lanes to get on the board!";
             return;
         }
 
         string name = HighScores.PlayerName.Length > 0 ? HighScores.PlayerName : "Player";
-        int rank = HighScores.Add(name, maxRow, City.Current.Name, Player.Character.ToString());
-        scoreSavedLabel.Text = rank <= HighScores.ShownCount
-            ? $"{HighScores.PlayerName}: #{rank} on the high scores!"
-            : $"{HighScores.PlayerName} saved - rank #{rank}";
+        var result = HighScores.Add(name, Score, City.Current.Name, Player.Character.ToString());
+        scoreSavedLabel.Text = result.Improved
+            ? $"{name}: new best! #{result.Rank} on the board"
+            : $"{name}: your best is {result.Best} (#{result.Rank})";
+    }
+
+    // ---------- trophy at 1000 steps ----------
+
+    void CheckTrophy()
+    {
+        if (trophyAwarded || Score < HighScores.TrophyScore) return;
+        trophyAwarded = true;
+		GameAudio.PlaySfx("trophy");
+        trophyIcon.Visible = true;                  // a little trophy next to your score for the rest of the run
+        trophyPopup.Visible = true;
+        trophyPopup.Modulate = Colors.White;
+        player.ShowTrophy();                        // and a golden one spinning over your head
+
+        var tween = CreateTween();
+        tween.TweenInterval(4.0);
+        tween.TweenProperty(trophyPopup, "modulate:a", 0f, 1.0f);
+        tween.TweenCallback(Callable.From(() => trophyPopup.Visible = false));
+    }
+
+    // ---------- landmarks you can walk into ----------
+
+    bool DoorHere(out DoorInfo info)
+    {
+        info = null;
+        return !InInterior && player.Alive && !player.Hopping
+            && Mathf.RoundToInt(player.Position.X) == Lane.MaxX + 1
+            && doors.TryGetValue(player.Row, out info);
+    }
+
+    bool TryEnterDoor()
+    {
+        if (!DoorHere(out var info)) return false;
+        EnterLandmark(info);
+        return true;
+    }
+
+    /// <summary>Everything outside holds still while you are in a landmark.</summary>
+    void SetOutdoorsActive(bool on)
+    {
+        var mode = on ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        foreach (var lane in lanes.Values) lane.ProcessMode = mode;
+        foreach (var ped in pedestrians) ped.ProcessMode = mode;
+        foreach (var vendor in tahoMen) vendor.ProcessMode = mode;
+        foreach (var npc in eventNpcs) npc.Node.ProcessMode = mode;
+        foreach (var lm in landmarks) lm.Node.ProcessMode = mode;
+        if (chaser != null) chaser.ProcessMode = mode;
+    }
+
+    void EnterLandmark(DoorInfo info)
+    {
+        doorRow = player.Row;
+        eagle.Stop();
+        if (chaser != null) { chaser.QueueFree(); chaser = null; }
+        SetOutdoorsActive(false);
+
+        interior = new Interior { Position = new Vector3(400, 0, 0) };   // built far away from the street
+        interior.Init(info.Theme);
+        AddChild(interior);
+
+        player.Position = interior.CellPosition(0, 0);
+        player.Row = 0;
+        idle = 0;
+        camFocus = new Vector3(player.Position.X, 0, player.Position.Z - 2f);
+        talkPrompt.Visible = false;
+        ShowToast($"Welcome to {info.Theme.Title}! Dodge the {interior.CrowdName}s.");
+		GameAudio.PlaySfx("door");
+GameAudio.PlayMusic("landmark");
+    }
+
+    void ExitInterior(bool completed)
+    {
+        if (interior == null) return;
+
+        string title = interior.Theme.Title;
+        interior.QueueFree();
+        interior = null;
+        SetOutdoorsActive(true);
+
+        player.Position = new Vector3(Lane.MaxX + 1, 0, -doorRow);
+        player.Row = doorRow;
+        idle = 0;
+        camFocus = new Vector3(player.Position.X, 0, player.Position.Z - 2f);
+
+        if (completed && clearedDoors.Add(doorRow))
+        {
+			GameAudio.PlaySfx("bonus");
+            bonus += InteriorBonus;
+            UpdateHud();
+            ShowToast($"You made it through {title}! +{InteriorBonus} steps");
+        }
+        else
+        {
+            ShowToast(completed ? "Back on the street!" : "You stepped back outside.");
+        }
+    }
+
+    void TryMoveInterior(int dx, int dr)
+    {
+        int newRow = player.Row + dr;
+        int newX = Mathf.RoundToInt(player.Position.X - interior.Position.X) + dx;
+
+        if (newRow < 0) { ExitInterior(false); return; }                    // step back out to the street
+        if (newRow > Interior.Rows) return;
+        if (Math.Abs(newX) > Interior.HalfWidth) return;
+        if (interior.IsBlocked(newRow, newX)) return;
+
+        float yaw = dr > 0 ? 0 : dr < 0 ? Mathf.Pi : dx < 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2;
+        player.StartHop(interior.CellPosition(newX, newRow), yaw, newRow);
+		GameAudio.PlaySfx("hop");
+    }
+
+    void ProcessInterior(float dt)
+    {
+        if (player.Alive)
+        {
+            string hit = interior.HitBy(player.Position);
+            if (hit != null) Die($"Bumped into a {hit}!", squash: false);
+            else if (!player.Hopping && player.Row == Interior.Rows) { ExitInterior(true); return; }
+        }
+
+        talkPrompt.Visible = false;
+        var focus = new Vector3(player.Position.X, 0, player.Position.Z - 2f);
+        camFocus = camFocus.Lerp(focus, 1f - Mathf.Exp(-3.5f * dt));
+        PlaceCamera();
     }
 
     // ---------- talking to the vendor ----------
@@ -850,6 +1081,12 @@ public partial class Main : Node3D
     void UpdateTalkTarget()
     {
         talkTarget = null;
+        if (DoorHere(out var door))
+        {
+            talkPrompt.Visible = true;
+            talkPrompt.Text = $"Press E to enter {door.Theme.Title}";
+            return;
+        }
         if (player.Alive)
         {
             float closest = TahoMan.TalkRange;
@@ -869,6 +1106,7 @@ public partial class Main : Node3D
 
         if (talkTarget.Talk())
         {
+			GameAudio.PlaySfx("snack");
             snacks++;
             idle = 0;                                   // a snack break resets the eagle timer
             player.HoldItem(City.Current.Vendor);
@@ -876,7 +1114,7 @@ public partial class Main : Node3D
             ShowToast(City.Current.GiftText);
         }
         else
-        {
+        {GameAudio.PlaySfx("bump");
 			ShowToast("He's sold out!");
         }
     }

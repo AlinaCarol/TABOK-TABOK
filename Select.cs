@@ -3,7 +3,7 @@ using Godot;
 namespace CrossyRoadBase;
 
 /// <summary>
-/// Start screen: type your name, pick the boy, the girl or the chicken, then press PLAY.
+/// Start screen: type your name or randomize one, pick the boy, the girl or the chicken, then press PLAY.
 /// Every run you play is saved to the high score board under this name.
 /// </summary>
 public partial class Select : Node
@@ -13,16 +13,21 @@ public partial class Select : Node
 	{
 		"res://Assets/Drafts/boy_draft.png",
 		"res://Assets/Drafts/girl_draft.png",
-        "res://Assets/Drafts/chicken_draft.png"
+		"res://Assets/Drafts/chicken_draft.png"
 	};
 
 	int highlighted;                                   // index into PlayerCharacter
 	LineEdit nameInput;
+	Label nameError;
 	readonly StyleBoxFlat[] cardStyles = new StyleBoxFlat[3];
 
 	public override void _Ready()
 	{
+		GameAudio.Ensure(GetTree());
+		GameAudio.PlayMusic("menu");
+
 		highlighted = (int)Player.Character;
+		ScoreWindow.Ensure(GetTree());                    // the scoreboard opens in its own window with the game
 
 		var layer = new CanvasLayer();
 		AddChild(layer);
@@ -39,13 +44,13 @@ public partial class Select : Node
 		column.AddThemeConstantOverride("separation", 10);
 		center.AddChild(column);
 
-		var title = new Label { Text = "CROSSY CEBU", HorizontalAlignment = HorizontalAlignment.Center };
+		var title = new Label { Text = "TABOK TABOK", HorizontalAlignment = HorizontalAlignment.Center };
 		title.AddThemeFontSizeOverride("font_size", 54);
 		column.AddChild(title);
 
-		// name entry
+		// name entry + randomizer button
 		var nameRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-		nameRow.AddThemeConstantOverride("separation", 12);
+		nameRow.AddThemeConstantOverride("separation", 10);
 		column.AddChild(nameRow);
 
 		var nameLabel = new Label { Text = "Your name:", VerticalAlignment = VerticalAlignment.Center };
@@ -57,12 +62,37 @@ public partial class Select : Node
 		{
 			Text = HighScores.PlayerName,
 			PlaceholderText = "Enter your name",
-			MaxLength = 12,
-			CustomMinimumSize = new Vector2(300, 46)
+			MaxLength = HighScores.MaxNameLength,
+			CustomMinimumSize = new Vector2(280, 46)
 		};
-		nameInput.AddThemeFontSizeOverride("font_size", 26);
+		nameInput.AddThemeFontSizeOverride("font_size", 24);
 		nameInput.TextSubmitted += _ => Play();           // Enter in the name box starts the game
+		nameInput.TextChanged += _ =>
+		{
+			nameError.Text = "";
+			GameAudio.PlaySfx("click");
+		};
 		nameRow.AddChild(nameInput);
+
+		var randomBtn = new Button
+		{
+			Text = "Randomize",
+			FocusMode = Control.FocusModeEnum.None,
+			CustomMinimumSize = new Vector2(140, 46)
+		};
+		randomBtn.AddThemeFontSizeOverride("font_size", 20);
+		randomBtn.Pressed += () =>
+		{
+			GameAudio.PlaySfx("click");
+			nameInput.Text = UsernameGenerator.NextAvailableName();
+			nameError.Text = "";
+		};
+		nameRow.AddChild(randomBtn);
+
+		nameError = new Label { HorizontalAlignment = HorizontalAlignment.Center };
+		nameError.AddThemeFontSizeOverride("font_size", 20);
+		nameError.AddThemeColorOverride("font_color", new Color("#ff6b5a"));
+		column.AddChild(nameError);
 
 		// the three players
 		var row = new HBoxContainer();
@@ -101,7 +131,7 @@ public partial class Select : Node
 
 		var hint = new Label
 		{
-			Text = "Type your name, click a player (or press F1 / F2 / F3), then PLAY or Enter",
+			Text = "Type or randomize a name, click a player (or F1 / F2 / F3), then PLAY or Enter",
 			HorizontalAlignment = HorizontalAlignment.Center
 		};
 		hint.AddThemeFontSizeOverride("font_size", 18);
@@ -127,6 +157,7 @@ public partial class Select : Node
 			if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mb)
 			{
 				highlighted = index;
+				GameAudio.PlaySfx("click");
 				Refresh();
 				if (mb.DoubleClick) Play();
 			}
@@ -148,7 +179,12 @@ public partial class Select : Node
 
 		var button = new Button { Text = Labels[index], CustomMinimumSize = new Vector2(0, 46), FocusMode = Control.FocusModeEnum.None };
 		button.AddThemeFontSizeOverride("font_size", 24);
-		button.Pressed += () => { highlighted = index; Refresh(); };
+		button.Pressed += () =>
+		{
+			highlighted = index;
+			GameAudio.PlaySfx("click");
+			Refresh();
+		};
 		box.AddChild(button);
 
 		return card;
@@ -162,16 +198,25 @@ public partial class Select : Node
 
 	void Play()
 	{
-		string name = nameInput.Text.Trim();
-		HighScores.PlayerName = name.Length > 0 ? name : "Player";
+		string error = HighScores.NameError(nameInput.Text);   // empty names and names already on the board are refused
+		if (error != null)
+		{
+			GameAudio.PlaySfx("bump");
+			nameError.Text = error;
+			nameInput.GrabFocus();
+			return;
+		}
+
+		GameAudio.PlaySfx("confirm");
+		HighScores.SetActivePlayer(nameInput.Text);
 		Player.Character = (PlayerCharacter)highlighted;
 		GetTree().ChangeSceneToFile("res://Main.tscn");
 	}
 
 	void OpenScores()
 	{
-		HighScores.PlayerName = nameInput.Text.Trim();       // keep what was typed
-		GetTree().ChangeSceneToFile("res://ScoreBoard.tscn");
+		GameAudio.PlaySfx("click");
+		ScoreWindow.Focus(GetTree());                          // brings the scoreboard window to the front
 	}
 
 	public override void _UnhandledInput(InputEvent e)
@@ -181,11 +226,11 @@ public partial class Select : Node
 		// letters and arrows belong to the name box while it has focus, so use F-keys for the shortcuts
 		switch (k.Keycode)
 		{
-			case Key.F1: highlighted = 0; Refresh(); break;
-			case Key.F2: highlighted = 1; Refresh(); break;
-			case Key.F3: highlighted = 2; Refresh(); break;
-			case Key.Left: highlighted = Mathf.Max(0, highlighted - 1); Refresh(); break;
-			case Key.Right: highlighted = Mathf.Min(2, highlighted + 1); Refresh(); break;
+			case Key.F1: highlighted = 0; GameAudio.PlaySfx("click"); Refresh(); break;
+			case Key.F2: highlighted = 1; GameAudio.PlaySfx("click"); Refresh(); break;
+			case Key.F3: highlighted = 2; GameAudio.PlaySfx("click"); Refresh(); break;
+			case Key.Left: highlighted = Mathf.Max(0, highlighted - 1); GameAudio.PlaySfx("click"); Refresh(); break;
+			case Key.Right: highlighted = Mathf.Min(2, highlighted + 1); GameAudio.PlaySfx("click"); Refresh(); break;
 			case Key.Enter: Play(); break;
 		}
 	}
