@@ -22,3 +22,5 @@ Controls: WASD / Arrow keys to hop. R / Space to restart after dying.
 - Added a scoreboard 
 - fixed the landmarks
 -remove brownout replace with Cebu at night
+-added randomizing usernames
+-NOW WITH SOUNDS!
