@@ -32,7 +32,7 @@ public partial class Lane : Node3D
 
 	class Glow { public StandardMaterial3D Mat; public float Base, Amp, Speed, Phase, Alpha; }
 	class Smoke { public MeshInstance3D Node; public StandardMaterial3D Mat; public Vector3 Origin; public float Phase; }
-	class Honk { public Label3D Label; public float Timer, Show; }
+	class Honk { public Label3D Label; public Mover Follow; public float Timer, Show; }
 
 	// set by Main before Init()
 	public RoadMode Mode = RoadMode.Flow;
@@ -88,6 +88,20 @@ public partial class Lane : Node3D
 			case LaneType.Construction: BuildConstruction(); break;
 		}
 	}
+
+	static Label3D MakeHonkLabel(Vector3 pos) => new Label3D
+	{
+		Text = "BEEP!",
+		FontSize = 40,
+		PixelSize = 0.008f,
+		OutlineSize = 10,
+		Modulate = new Color("#ffeb3b"),
+		OutlineModulate = Colors.Black,
+		Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+		NoDepthTest = true,
+		Visible = false,
+		Position = pos
+	};
 
 	void BuildConcreteDetails()
 	{
@@ -432,9 +446,19 @@ public partial class Lane : Node3D
 		for (int i = 0; i < n; i++)
 		{
 			var info = BuildVehicle(PickVehicle(), dir);
-			info.Node.Position = new Vector3(-Span / 2 + offset + i * spacing, 0, 0);
+			float startX = -Span / 2 + offset + i * spacing;
+			info.Node.Position = new Vector3(startX, 0, 0);
 			AddChild(info.Node);
-			movers.Add(new Mover { Node = info.Node, HalfLen = info.HalfLen, Speed = speed, NormalSpeed = speed, Kind = info.Kind });
+			var m = new Mover { Node = info.Node, HalfLen = info.HalfLen, Speed = speed, NormalSpeed = speed, Kind = info.Kind };
+			movers.Add(m);
+
+			// give moving traffic honks so lanes don't stay silent
+			if (honks.Count < 2 && Rng.NextDouble() < 0.35)
+			{
+				var label = MakeHonkLabel(new Vector3(startX, 1.55f, 0));
+				AddChild(label);
+				honks.Add(new Honk { Label = label, Follow = m, Timer = 0.6f + Rf() * 3.5f });
+			}
 		}
 	}
 
@@ -577,7 +601,7 @@ public partial class Lane : Node3D
 			for (int cell = x; cell < x + len; cell++)
 				if (Math.Abs(cell) <= MaxX) Blocked.Add(cell);
 
-			if (len == 1 && honkSpots.Count < 2 && Math.Abs(cx) <= MaxX && Rng.NextDouble() < 0.12)
+			if (honkSpots.Count < 2 && Math.Abs(cx) <= MaxX && Rng.NextDouble() < 0.35)
 				honkSpots.Add(cx);
 
 			x += len;
@@ -586,21 +610,9 @@ public partial class Lane : Node3D
 		// impatient drivers honking
 		foreach (float hx in honkSpots)
 		{
-			var label = new Label3D
-			{
-				Text = "BEEP!",
-				FontSize = 40,
-				PixelSize = 0.008f,
-				OutlineSize = 10,
-				Modulate = new Color("#ffeb3b"),
-				OutlineModulate = Colors.Black,
-				Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-				NoDepthTest = true,
-				Visible = false,
-				Position = new Vector3(hx, 1.6f, 0)
-			};
+			var label = MakeHonkLabel(new Vector3(hx, 1.6f, 0));
 			AddChild(label);
-			honks.Add(new Honk { Label = label, Timer = Rf() * 3f });
+			honks.Add(new Honk { Label = label, Timer = Rf() * 2.5f });
 		}
 	}
 
@@ -1284,6 +1296,9 @@ public partial class Lane : Node3D
 
 		foreach (var h in honks)
 		{
+			if (h.Follow != null && GodotObject.IsInstanceValid(h.Follow.Node))
+				h.Label.Position = new Vector3(h.Follow.Node.Position.X, 1.55f, 0);
+
 			if (h.Show > 0f)
 			{
 				h.Show -= dt;
@@ -1294,12 +1309,11 @@ public partial class Lane : Node3D
 				h.Timer -= dt;
 				if (h.Timer <= 0f)
 				{
-					
 					h.Label.Text = BeepWords[Rng.Next(BeepWords.Length)];
-					h.Label.Visible = true;
-					h.Show = 0.8f;
-					h.Timer = 2f + Rf() * 5f;
-					GameAudio.PlaySfx("honk");
+					h.Label.Visible = Math.Abs(h.Label.Position.X) <= MaxX + 2f;
+					h.Show = 0.85f;
+					h.Timer = 1.8f + Rf() * 3.5f;
+					if (h.Label.Visible) GameAudio.PlaySfx("honk");
 				}
 			}
 		}

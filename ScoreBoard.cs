@@ -7,12 +7,14 @@ public partial class ScoreBoard : Node
 {
     static readonly Color Gold = new("#ffd54f"), Silver = new("#cfd8dc"), Bronze = new("#d99058"), Dim = new("#6d7b8a");
 
+    GridContainer grid;
+
     public override void _Ready()
     {
         GameAudio.Ensure(GetTree());
-GameAudio.PlayMusic("menu");
-        long highlight = HighScores.LastAddedId;   // the run you just saved lights up
-        HighScores.LastAddedId = -1;
+        GameAudio.PlayMusic("menu");
+
+        HighScores.Changed += PopulateRows;
 
         var layer = new CanvasLayer();
         AddChild(layer);
@@ -49,10 +51,54 @@ GameAudio.PlayMusic("menu");
         panel.AddThemeStyleboxOverride("panel", style);
         column.AddChild(panel);
 
-        var grid = new GridContainer { Columns = 5 };
+        grid = new GridContainer { Columns = 5 };
         grid.AddThemeConstantOverride("h_separation", 24);
         grid.AddThemeConstantOverride("v_separation", 6);
         panel.AddChild(grid);
+
+        PopulateRows();
+
+        // buttons
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 24);
+        column.AddChild(buttons);
+        buttons.AddChild(MakeButton("PLAY", () => GetTree().ChangeSceneToFile("res://Main.tscn")));
+        buttons.AddChild(MakeButton("MENU", () => GetTree().ChangeSceneToFile("res://Select.tscn")));
+        buttons.AddChild(MakeButton("CLEAR", ClearBoard));
+
+        var hint = new Label
+        {
+            Text = "Enter to play   -   Esc for the menu   -   Del / F9 to clear",
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        hint.AddThemeFontSizeOverride("font_size", 18);
+        hint.Modulate = new Color(1, 1, 1, 0.6f);
+        column.AddChild(hint);
+    }
+
+    public override void _ExitTree()
+    {
+        HighScores.Changed -= PopulateRows;
+    }
+
+    void ClearBoard()
+    {
+        HighScores.Clear(deleteFile: true);
+        Main.ResetBest();
+    }
+
+    void PopulateRows()
+    {
+        if (grid == null || !GodotObject.IsInstanceValid(grid)) return;
+
+        foreach (Node child in grid.GetChildren())
+        {
+            grid.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        long highlight = HighScores.LastAddedId;   // the run you just saved lights up
+        HighScores.LastAddedId = -1;
 
         grid.AddChild(Cell("#", 50, HorizontalAlignment.Center, Dim, 20));
         grid.AddChild(Cell("NAME", 250, HorizontalAlignment.Left, Dim, 20));
@@ -85,22 +131,6 @@ GameAudio.PlayMusic("menu");
                 grid.AddChild(Cell("", 130, HorizontalAlignment.Left, Dim));
             }
         }
-
-        // buttons
-        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        buttons.AddThemeConstantOverride("separation", 24);
-        column.AddChild(buttons);
-        buttons.AddChild(MakeButton("PLAY", () => GetTree().ChangeSceneToFile("res://Main.tscn")));
-        buttons.AddChild(MakeButton("MENU", () => GetTree().ChangeSceneToFile("res://Select.tscn")));
-
-        var hint = new Label
-        {
-            Text = "Enter to play   -   Esc for the menu",
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        hint.AddThemeFontSizeOverride("font_size", 18);
-        hint.Modulate = new Color(1, 1, 1, 0.6f);
-        column.AddChild(hint);
     }
 
     static Label Cell(string text, int width, HorizontalAlignment align, Color color, int size = 26)
@@ -113,14 +143,13 @@ GameAudio.PlayMusic("menu");
 
     static Button MakeButton(string text, System.Action onPressed)
     {
-        
-        var button = new Button { Text = text, CustomMinimumSize = new Vector2(200, 54), FocusMode = Control.FocusModeEnum.None };
+        var button = new Button { Text = text, CustomMinimumSize = new Vector2(180, 54), FocusMode = Control.FocusModeEnum.None };
         button.AddThemeFontSizeOverride("font_size", 26);
         button.Pressed += () =>
-{
-    GameAudio.PlaySfx("click");
-    onPressed();
-};
+        {
+            GameAudio.PlaySfx("click");
+            onPressed();
+        };
         return button;
     }
 
@@ -135,6 +164,10 @@ GameAudio.PlayMusic("menu");
                 break;
             case Key.Escape: case Key.M: case Key.Backspace:
                 GetTree().ChangeSceneToFile("res://Select.tscn");
+                break;
+            case Key.Delete: case Key.F9:
+                GameAudio.PlaySfx("click");
+                ClearBoard();
                 break;
         }
     }
