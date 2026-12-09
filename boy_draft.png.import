@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://mxrqjc6daix3"
-path="res://.godot/imported/boy_draft.png-0f021cf07a5abffbb7581121f9ec3115.ctex"
+uid="uid://t174pe5dpf0k"
+path="res://.godot/imported/boy_draft.png-4e928ef255c5008cf2722337a18798b7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Drafts/boy_draft.png"
-dest_files=["res://.godot/imported/boy_draft.png-0f021cf07a5abffbb7581121f9ec3115.ctex"]
+source_file="res://Scripts/boy_draft.png"
+dest_files=["res://.godot/imported/boy_draft.png-4e928ef255c5008cf2722337a18798b7.ctex"]
 
 [params]
 

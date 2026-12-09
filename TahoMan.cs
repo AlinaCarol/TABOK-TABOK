@@ -13,16 +13,15 @@ public partial class TahoMan : Node3D
     const float RunSpeed = 4.8f;
     public const float TalkRange = 2.4f;
     static readonly Random Rng = new();
-    static ImageTexture bubbleTexture;
 
     public int Row;
     public bool Served;                 // he only hands over his item once
 
     Func<Node3D> getPlayer;
     string vendor;
-    float targetX, pause, shoutTimer, shoutShow, time, noticeCooldown;
-    Node3D model, legL, legR, armL, armR, load, bubble;
-    Label3D shoutLabel;
+    float targetX, pause, shoutTimer, time, noticeCooldown;
+    Node3D model, legL, legR, armL, armR, load;
+    SpeechBubble bubble;
 
     // ---------- what he says depends on what he sells ----------
 
@@ -66,41 +65,6 @@ public partial class TahoMan : Node3D
         pivot.AddChild(Util.Box(size, c, new Vector3(0, -size.Y / 2, 0)));
         root.AddChild(pivot);
         return pivot;
-    }
-
-    // ---------- speech bubble texture, drawn once in code ----------
-
-    static bool InRoundRect(float px, float py, float x0, float y0, float w, float h, float r)
-    {
-        float cx = Mathf.Clamp(px, x0 + r, x0 + w - r);
-        float cy = Mathf.Clamp(py, y0 + r, y0 + h - r);
-        float dx = px - cx, dy = py - cy;
-        return dx * dx + dy * dy <= r * r;
-    }
-
-    static ImageTexture GetBubbleTexture()
-    {
-        if (bubbleTexture != null) return bubbleTexture;
-
-        const int W = 320, H = 150, BodyH = 110, R = 30, B = 6;
-        var img = Image.CreateEmpty(W, H, false, Image.Format.Rgba8);
-        for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++)
-            {
-                float px = x + 0.5f, py = y + 0.5f;
-                bool outer = InRoundRect(px, py, 0, 0, W, BodyH, R);
-                bool inner = InRoundRect(px, py, B, B, W - 2 * B, BodyH - 2 * B, R - B);
-                float hw = 24f * (H - py) / (H - (BodyH - 8));                       // tail narrows to a point
-                bool tailOuter = py >= BodyH - 8 && Math.Abs(px - W / 2f) <= hw;
-                bool tailInner = py >= BodyH - B - 2 && Math.Abs(px - W / 2f) <= hw - 8f;
-
-                Color c = (inner || tailInner) ? Colors.White
-                        : (outer || tailOuter) ? Colors.Black
-                        : new Color(0, 0, 0, 0);
-                img.SetPixel(x, y, c);
-            }
-        bubbleTexture = ImageTexture.CreateFromImage(img);
-        return bubbleTexture;
     }
 
     void BuildModel()
@@ -152,31 +116,7 @@ public partial class TahoMan : Node3D
             }
         }
 
-        // speech bubble: white rounded bubble with a tail, black text on top
-        bubble = new Node3D { Position = new Vector3(0, 2.25f, 0), Visible = false };
-        bubble.AddChild(new Sprite3D
-        {
-            Texture = GetBubbleTexture(),
-            PixelSize = 0.006f,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            NoDepthTest = true,
-            Shaded = false,
-            RenderPriority = 0
-        });
-        shoutLabel = new Label3D
-        {
-            Text = "TAHO!",
-            FontSize = 40,
-            PixelSize = 0.006f,
-            OutlineSize = 0,
-            Modulate = Colors.Black,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            NoDepthTest = true,
-            RenderPriority = 1,
-            Position = new Vector3(0, 0.18f, 0)
-        };
-        bubble.AddChild(shoutLabel);
-        AddChild(bubble);
+        bubble = SpeechBubble.Attach(this, 2.25f);   // a little higher: the hat and the pole
     }
 
     void PickTarget()
@@ -195,20 +135,10 @@ public partial class TahoMan : Node3D
         model.Rotation = new Vector3(0, Mathf.Atan2(-dx, -dz), 0);
     }
 
-    /// <summary>Shows text in the speech bubble. The font shrinks to fit longer lines.</summary>
-    void ShowText(string text, float seconds)
+    void Say(string text, float seconds)
     {
-        int longest = 1, lines = 1, cur = 0;
-        foreach (char ch in text)
-        {
-            if (ch == '\n') { lines++; cur = 0; }
-            else { cur++; if (cur > longest) longest = cur; }
-        }
-        shoutLabel.Text = text;
-        shoutLabel.FontSize = Math.Min(Math.Min(40, 500 / longest), lines > 1 ? 32 : 40);
-        bubble.Visible = true;
-        shoutShow = seconds;
-        shoutTimer = seconds + 1.5f + (float)Rng.NextDouble(); // don't interrupt with a random shout
+        bubble.Say(text, seconds);
+        shoutTimer = seconds + 1.5f + (float)Rng.NextDouble();   // don't interrupt with a random shout
     }
 
     /// <summary>The player pressed E next to him. Returns true if he handed over his item (only once).</summary>
@@ -221,10 +151,10 @@ public partial class TahoMan : Node3D
         if (!Served)
         {
             Served = true;
-            ShowText(GiveLine, 2.4f);
+            Say(GiveLine, 2.4f);
             return true;
         }
-        ShowText(EmptyLine, 2f);
+        Say(EmptyLine, 2f);
         return false;
     }
 
@@ -244,7 +174,7 @@ public partial class TahoMan : Node3D
             pause = Math.Max(pause, 3f);
             noticeCooldown = 10f;
             FaceToward(player);
-            ShowText(OfferLine, 2.6f);
+            Say(OfferLine, 2.6f);
         }
 
         if (pause > 0f)
@@ -303,17 +233,11 @@ public partial class TahoMan : Node3D
 
         // shouting
         shoutTimer -= dt;
-        if (shoutTimer <= 0f && shoutShow <= 0f)
+        if (shoutTimer <= 0f && !bubble.Visible)
         {
             string[] cries = Cries;
-            ShowText(cries[Rng.Next(cries.Length)], 1.2f);
+            bubble.Say(cries[Rng.Next(cries.Length)], 1.2f);
             shoutTimer = 2.5f + (float)Rng.NextDouble() * 1.5f;
-        }
-        if (shoutShow > 0f)
-        {
-            shoutShow -= dt;
-            bubble.Position = new Vector3(0, 2.25f + Mathf.Sin(time * 10f) * 0.05f, 0); // little bob
-            if (shoutShow <= 0f) bubble.Visible = false;
         }
     }
 }

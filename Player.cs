@@ -29,7 +29,10 @@ public partial class Player : Node3D
 
     Vector3 from, to;
     float t;
-    Node3D held;
+    Node3D held, trophy;
+
+    /// <summary>How high speech bubbles float above this character.</summary>
+    public float BubbleHeight => Character == PlayerCharacter.Chicken ? 1.5f : 1.95f;
 
     public override void _Ready()
     {
@@ -220,6 +223,9 @@ public partial class Player : Node3D
 
     public override void _Process(double delta)
     {
+        if (trophy != null)                                       // the trophy slowly spins above your head
+            trophy.RotationDegrees = new Vector3(0, trophy.RotationDegrees.Y + 110f * (float)delta, 0);
+
         if (!Alive || !Hopping) return;
 
         t += (float)delta / HopTime;
@@ -232,6 +238,21 @@ public partial class Player : Node3D
         var p = from.Lerp(to, t);
         p.Y = Mathf.Sin(t * Mathf.Pi) * 0.45f;
         Position = p;
+    }
+
+    /// <summary>Earned at 1000 steps: a golden trophy that hovers over your head.</summary>
+    public void ShowTrophy()
+    {
+        if (trophy != null) return;
+
+        Color gold = new("#ffc61a"), dark = new("#c9951a");
+        trophy = new Node3D { Position = new Vector3(0, Character == PlayerCharacter.Chicken ? 1.1f : 1.5f, 0) };
+        trophy.AddChild(Util.Box(new Vector3(0.24f, 0.05f, 0.24f), dark, new Vector3(0, 0.025f, 0)));        // base
+        trophy.AddChild(Util.Box(new Vector3(0.07f, 0.13f, 0.07f), gold, new Vector3(0, 0.115f, 0)));        // stem
+        trophy.AddChild(Util.Cyl(0.16f, 0.08f, 0.24f, gold, new Vector3(0, 0.3f, 0), 10));                    // cup
+        foreach (int s in new[] { -1, 1 })
+            trophy.AddChild(Util.Box(new Vector3(0.05f, 0.14f, 0.05f), gold, new Vector3(s * 0.2f, 0.32f, 0))); // handles
+        AddChild(trophy);
     }
 
     /// <summary>You carry whatever the vendor gave you: a cup of taho, chicharon or a buko.</summary>

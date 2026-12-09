@@ -25,7 +25,9 @@ public partial class Pedestrian : Node3D
     Vector3 from, to;
 
     Node3D model, legL, legR, armL, armR;
-    Label3D gossipLabel;
+    SpeechBubble bubble;
+
+    public void Say(string text, float seconds) => bubble.Say(text, seconds);
 
     public bool CanGossip => !hopping && !gossiping && (Row == LowRow || Row == HighRow);
     public float WorldX => Position.X;
@@ -53,8 +55,7 @@ public partial class Pedestrian : Node3D
         gossipTimer = duration;
         gossiping = true;
         waving = false;
-        gossipLabel.Text = dialogue;
-        gossipLabel.Visible = true;
+        bubble.Say(dialogue, duration);
     }
 
     public void Init(int lowRow, int highRow, int cellX, bool startAtLow, Func<int, Lane> laneLookup)
@@ -101,18 +102,7 @@ public partial class Pedestrian : Node3D
         model.AddChild(Util.Box(new Vector3(0.06f, 0.06f, 0.04f), Colors.Black, new Vector3(-0.07f, 0.93f, -0.15f)));
         model.AddChild(Util.Box(new Vector3(0.06f, 0.06f, 0.04f), Colors.Black, new Vector3(0.07f, 0.93f, -0.15f)));
 
-        gossipLabel = new Label3D
-        {
-            FontSize = 24,
-            PixelSize = 0.008f,
-            OutlineSize = 5,
-            OutlineModulate = Colors.Black,
-            Modulate = Colors.White,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            Visible = false,
-            Position = new Vector3(0, 1.75f, 0)
-        };
-        AddChild(gossipLabel);
+        bubble = SpeechBubble.Attach(this, 1.95f);
     }
 
     void FaceDirection() => model.Rotation = new Vector3(0, dir > 0 ? 0 : Mathf.Pi, 0);
@@ -136,7 +126,7 @@ public partial class Pedestrian : Node3D
             if (gossipTimer <= 0f)
             {
                 gossiping = false;
-                gossipLabel.Visible = false;
+                bubble.HideNow();
                 waitTimer = 2f + (float)Rng.NextDouble() * 3f;
                 FaceDirection();
             }

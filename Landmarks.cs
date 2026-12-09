@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Generic;
 
 namespace CrossyRoadBase;
 
@@ -130,7 +131,7 @@ public static class Landmarks
 
         b.AddChild(Util.Box(new Vector3(5.2f, 1.9f, 4.6f), new Color("#fafafa"), new Vector3(2.8f, 0.95f, 0)));           // mall
         b.AddChild(Util.Box(new Vector3(5.0f, 0.2f, 4.4f), new Color("#66bb6a"), new Vector3(2.8f, 2.0f, 0)));             // roof garden
-        b.AddChild(Util.Box(new Vector3(0.1f, 1.3f, 3.2f), new Color("#80deea"), new Vector3(0.23f, 0.65f, 0)));           // glass entrance
+        b.AddChild(Util.Box(new Vector3(0.1f, 1.3f, 3.2f), new Color("#80deea"), new Vector3(0.21f, 0.65f, 0)));           // glass entrance
         b.AddChild(Util.Box(new Vector3(0.3f, 0.55f, 3.4f), blue, new Vector3(0.15f, 1.575f, 0)));                            // blue sign band
 
         // glass towers with window stripes
@@ -164,7 +165,7 @@ public static class Landmarks
         b.AddChild(Util.Box(new Vector3(4.4f, 2.2f, 3.2f), cream, new Vector3(3.2f, 1.1f, 0.2f)));            // main hall
         b.AddChild(Util.Box(new Vector3(4.6f, 0.25f, 3.4f), green, new Vector3(3.2f, 2.3f, 0.2f)));           // green roof
         b.AddChild(Util.Box(new Vector3(2.6f, 1.6f, 1.2f), cream, new Vector3(2.4f, 0.8f, -1.9f)));           // side wing
-        b.AddChild(Util.Box(new Vector3(2.8f, 0.2f, 1.3f), green, new Vector3(2.4f, 1.7f, -1.9f)));
+        b.AddChild(Util.Box(new Vector3(2.9f, 0.2f, 1.3f), green, new Vector3(2.3f, 1.7f, -1.9f)));
 
         // clock tower
         b.AddChild(Util.Box(new Vector3(0.9f, 3.8f, 0.9f), cream, new Vector3(1.2f, 1.9f, 1.7f)));
@@ -190,29 +191,53 @@ public static class Landmarks
     // ------------------------------------------------------------------
     //  Registry: the city picks landmarks by name
     // ------------------------------------------------------------------
-    static int stabilizeCounter;
-
-    /// <summary>Builds a landmark and makes it flicker-proof (see Stabilize).</summary>
+    /// <summary>Builds a landmark and lights it up for the night.</summary>
     public static Node3D Build(string key)
     {
         var landmark = BuildRaw(key);
-        Stabilize(landmark);
+        if (TimeOfDay.Night) LightUp(landmark);
+        landmark.AddChild(new DoorMarker { Position = new Vector3(-0.5f, 0, 0) });   // hop on it and press E to go in
         return landmark;
     }
 
-    /// <summary>
-    /// Safety net against z-fighting: each box grows by a tiny, different amount, so two faces that sit on exactly
-    /// the same plane resolve the same way every frame instead of flickering between colors.
-    /// </summary>
-    static void Stabilize(Node node)
+    // glass colors that glow at night, and how strongly
+    static readonly Dictionary<string, float> GlowingGlass = new()
     {
-        if (node is MeshInstance3D mi && mi.Mesh is BoxMesh box)
+        ["#81d4fa"] = 2.2f, ["#b3e5fc"] = 2.2f, ["#4fc3f7"] = 1.8f,   // shop windows, entrances, rose window
+        ["#80deea"] = 1.6f,                                            // glass doors, control tower
+        ["#26c6da"] = 0.9f, ["#4db6ac"] = 0.9f                         // glass towers
+    };
+
+    static void LightUp(Node3D landmark)
+    {
+        // floodlights at the front corners
+        foreach (int sz in new[] { -1, 1 })
+            landmark.AddChild(new OmniLight3D
+            {
+                LightColor = new Color("#ffe2b0"),
+                LightEnergy = 2.4f,
+                OmniRange = 9f,
+                ShadowEnabled = false,
+                Position = new Vector3(-0.8f, 2.6f, sz * 1.8f)
+            });
+
+        MakeWindowsGlow(landmark);
+    }
+
+    static void MakeWindowsGlow(Node node)
+    {
+        if (node is MeshInstance3D mi && mi.MaterialOverride is StandardMaterial3D mat)
         {
-            float eps = 0.002f + (stabilizeCounter++ % 7) * 0.001f;
-            box.Size += new Vector3(eps, eps, eps);
+            string hex = "#" + mat.AlbedoColor.ToHtml(false);
+            if (GlowingGlass.TryGetValue(hex, out float energy))
+            {
+                mat.EmissionEnabled = true;
+                mat.Emission = mat.AlbedoColor;
+                mat.EmissionEnergyMultiplier = energy;
+            }
         }
         foreach (Node child in node.GetChildren())
-            Stabilize(child);
+            MakeWindowsGlow(child);
     }
 
     static Node3D BuildRaw(string key) => key switch
@@ -289,9 +314,9 @@ public static class Landmarks
         b.AddChild(Util.Box(new Vector3(0.7f, 0.9f, 0.5f), bronze, new Vector3(2.0f, 2.85f, 0)));                     // torso
         b.AddChild(Util.Box(new Vector3(0.4f, 0.4f, 0.4f), bronze, new Vector3(2.0f, 3.5f, 0)));                      // head
         b.AddChild(Util.Box(new Vector3(0.46f, 0.15f, 0.46f), new Color("#5d4037"), new Vector3(2.0f, 3.78f, 0)));    // headband
-        b.AddChild(Util.Box(new Vector3(0.2f, 0.7f, 0.2f), bronze, new Vector3(2.0f, 3.0f, 0.5f)));                   // raised arm
-        b.AddChild(Util.Box(new Vector3(0.07f, 2.6f, 0.07f), new Color("#6d4c41"), new Vector3(2.0f, 3.6f, 0.62f)));  // spear
-        b.AddChild(Util.Box(new Vector3(0.12f, 0.8f, 0.55f), new Color("#5d4037"), new Vector3(1.6f, 2.9f, -0.55f))); // shield
+        b.AddChild(Util.Box(new Vector3(0.2f, 0.7f, 0.2f), bronze, new Vector3(2.0f, 3.0f, 0.35f)));                  // raised arm
+        b.AddChild(Util.Box(new Vector3(0.07f, 2.6f, 0.07f), new Color("#6d4c41"), new Vector3(2.0f, 3.6f, 0.35f)));   // spear
+        b.AddChild(Util.Box(new Vector3(0.12f, 0.8f, 0.55f), new Color("#5d4037"), new Vector3(1.6f, 2.85f, -0.4f)));  // shield
 
         b.AddChild(Sign("LAPU-LAPU SHRINE", 60, Colors.White, new Color("#3e2723"), new Vector3(1.5f, 5.6f, 0)));
         return b;
@@ -314,7 +339,7 @@ public static class Landmarks
         b.AddChild(Util.Box(new Vector3(0.65f, 0.65f, 3.8f), new Color("#fafafa"), new Vector3(1.5f, 0.8f, 0)));       // fuselage
         b.AddChild(Util.Box(new Vector3(0.5f, 0.18f, 0.05f), new Color("#263238"), new Vector3(1.5f, 0.95f, -1.92f)));  // cockpit windows
         b.AddChild(Util.Box(new Vector3(3.2f, 0.1f, 0.8f), new Color("#eceff1"), new Vector3(1.5f, 0.7f, 0.1f)));       // wings
-        b.AddChild(Util.Box(new Vector3(0.1f, 1.0f, 0.6f), new Color("#d32f2f"), new Vector3(1.5f, 1.6f, 1.6f)));       // tail fin
+        b.AddChild(Util.Box(new Vector3(0.1f, 1.0f, 0.6f), new Color("#d32f2f"), new Vector3(1.5f, 1.6f, 1.62f)));      // tail fin
         b.AddChild(Util.Box(new Vector3(1.2f, 0.08f, 0.45f), new Color("#eceff1"), new Vector3(1.5f, 1.0f, 1.75f)));    // stabilizer
         foreach (int sx in new[] { -1, 1 })
         {
@@ -372,10 +397,14 @@ public static class Landmarks
         b.AddChild(Util.Box(new Vector3(0.1f, 0.4f, 0.5f), skin, new Vector3(3.0f, 1.7f, 0.2f)));                       // dorsal fin
         b.AddChild(Util.Box(new Vector3(1.8f, 0.06f, 0.6f), new Color("#37474f"), new Vector3(3.0f, 0.85f, -0.7f)));    // pectoral fins
 
-        // white spots along the back
+        // white spots along the back (none on the dorsal fin)
         for (int i = 0; i < 14; i++)
-            b.AddChild(Util.Box(new Vector3(0.12f, 0.03f, 0.12f), Colors.White,
-                new Vector3(3.0f + ((i * 37) % 9 - 4) * 0.12f, 1.515f, -1.3f + (i % 7) * 0.42f)));
+        {
+            float sx = 3.0f + ((i * 37) % 9 - 4) * 0.12f;
+            float sz = -1.3f + (i % 7) * 0.42f;
+            if (Mathf.Abs(sx - 3.0f) < 0.12f && sz > -0.2f && sz < 0.6f) continue;
+            b.AddChild(Util.Box(new Vector3(0.12f, 0.03f, 0.12f), Colors.White, new Vector3(sx, 1.515f, sz)));
+        }
 
         b.AddChild(Sign("OSLOB WHALE SHARKS", 56, Colors.White, new Color("#01579b"), new Vector3(1.5f, 3.2f, 0)));
         return b;
@@ -401,7 +430,7 @@ public static class Landmarks
         b.AddChild(Util.Box(new Vector3(1.2f, 0.1f, 2.6f), new Color("#b08850"), new Vector3(1.3f, 0.4f, 0)));               // front deck
 
         b.AddChild(Util.Box(new Vector3(0.05f, 1.4f, 0.05f), new Color("#eceff1"), new Vector3(1.0f, 1.1f, 1.5f)));          // dive flag
-        b.AddChild(Util.Box(new Vector3(0.04f, 0.4f, 0.6f), new Color("#d32f2f"), new Vector3(1.0f, 1.6f, 1.8f)));
+        b.AddChild(Util.Box(new Vector3(0.1f, 0.4f, 0.6f), new Color("#d32f2f"), new Vector3(1.0f, 1.55f, 1.8f)));
 
         b.AddChild(Palm(new Vector3(1.2f, 0, -1.8f)));
         b.AddChild(Palm(new Vector3(5.4f, 0, 1.8f)));

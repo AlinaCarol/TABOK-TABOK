@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yeswq2tin1rs"
-path="res://.godot/imported/girl_draft.png-0da8bc0557e20aed3ec397069a0aea26.ctex"
+uid="uid://co8l1u1lpjkm4"
+path="res://.godot/imported/girl_draft.png-0aced5aaf50e3e1cfdc3548c731606e3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Drafts/girl_draft.png"
-dest_files=["res://.godot/imported/girl_draft.png-0da8bc0557e20aed3ec397069a0aea26.ctex"]
+source_file="res://Scripts/girl_draft.png"
+dest_files=["res://.godot/imported/girl_draft.png-0aced5aaf50e3e1cfdc3548c731606e3.ctex"]
 
 [params]
 
