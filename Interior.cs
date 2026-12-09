@@ -163,11 +163,14 @@ public partial class CrowdMember : Node3D
         Position = p;
         Visible = Mathf.Abs(p.X) < VisibleLimit;
 
-        float s = Mathf.Sin(time * 8f + phase);
-        legL.RotationDegrees = new Vector3(s * 35f, 0, 0);
-        legR.RotationDegrees = new Vector3(-s * 35f, 0, 0);
-        armL.RotationDegrees = new Vector3(-s * 30f, 0, 0);
-        armR.RotationDegrees = new Vector3(s * 30f, 0, 0);
+        if (Visible)
+        {
+            float s = Mathf.Sin(time * 8f + phase);
+            legL.RotationDegrees = new Vector3(s * 35f, 0, 0);
+            legR.RotationDegrees = new Vector3(-s * 35f, 0, 0);
+            armL.RotationDegrees = new Vector3(-s * 30f, 0, 0);
+            armR.RotationDegrees = new Vector3(s * 30f, 0, 0);
+        }
 
         sayTimer -= dt;
         if (sayTimer <= 0f)

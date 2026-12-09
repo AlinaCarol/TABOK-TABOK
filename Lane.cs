@@ -15,6 +15,9 @@ public partial class Lane : Node3D
 {
 	public const int MaxX = 8;        // playable columns: -MaxX..MaxX
 	public const float Span = 36f;    // moving objects wrap at +-Span/2
+	public static int VisualFocusRow;
+
+	const int VisualUpdateRange = 14;
 
 	// Traffic speed range in units per second. Each lane picks its own speed. Tweak to taste.
 	const float SpeedMin = 1.3f, SpeedMax = 3.0f;
@@ -601,7 +604,7 @@ public partial class Lane : Node3D
 			for (int cell = x; cell < x + len; cell++)
 				if (Math.Abs(cell) <= MaxX) Blocked.Add(cell);
 
-			if (honkSpots.Count < 2 && Math.Abs(cx) <= MaxX && Rng.NextDouble() < 0.35)
+			if (len == 1 && honkSpots.Count < 2 && Math.Abs(cx) <= MaxX && Rng.NextDouble() < 0.12)
 				honkSpots.Add(cx);
 
 			x += len;
@@ -612,7 +615,7 @@ public partial class Lane : Node3D
 		{
 			var label = MakeHonkLabel(new Vector3(hx, 1.6f, 0));
 			AddChild(label);
-			honks.Add(new Honk { Label = label, Timer = Rf() * 2.5f });
+			honks.Add(new Honk { Label = label, Timer = Rf() * 3f });
 		}
 	}
 
@@ -1265,11 +1268,14 @@ public partial class Lane : Node3D
 			m.Node.Position = p;
 		}
 
+		UpdateHonks(dt);
+		if (Math.Abs(Row - VisualFocusRow) > VisualUpdateRange) return;
+
 		AnimatePeople();
-		AnimateEffects(dt);
+		AnimateEffects();
 	}
 
-	void AnimateEffects(float dt)
+	void AnimateEffects()
 	{
 		foreach (var g in glows)
 		{
@@ -1293,7 +1299,10 @@ public partial class Lane : Node3D
 			col.A = 0.55f * (1f - age);
 			sm.Mat.AlbedoColor = col;
 		}
+	}
 
+	void UpdateHonks(float dt)
+	{
 		foreach (var h in honks)
 		{
 			if (h.Follow != null && GodotObject.IsInstanceValid(h.Follow.Node))

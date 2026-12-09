@@ -7,8 +7,6 @@ namespace CrossyRoadBase;
 
 public partial class Main : Node3D
 {
-
-	static int best;
 	const float EagleWarnTime = 5f; // seconds without progress before the eagle appears
 
 	sealed class EventNpc
@@ -19,12 +17,14 @@ public partial class Main : Node3D
 		public float TimeLeft;
 	}
 
+	static int best;
 
 	readonly Dictionary<int, Lane> lanes = new();
 	readonly Random rng = new();
 	readonly List<Pedestrian> pedestrians = new();
 	readonly List<TahoMan> tahoMen = new();
 	readonly List<EventNpc> eventNpcs = new();
+	readonly List<int> lanesToCull = new();
 
 	// landmarks you can walk into
 	sealed class DoorInfo { public string Key; public InteriorTheme Theme; }
@@ -48,6 +48,7 @@ public partial class Main : Node3D
 	Label scoreLabel, warnLabel, deathTitle, deathScore;
 	Label snackLabel, talkPrompt, toastLabel;
 	TahoMan talkTarget;
+	int talkPromptMode, talkPromptRow = int.MinValue;
 	Tween toastTween;
 	int snacks;
 	Label streetEventLabel;
@@ -68,7 +69,6 @@ public partial class Main : Node3D
 
 	public override void _Ready()
 	{
-		best = Math.Max(best, HighScores.Best());   // the saved leaderboard counts too
 		GameAudio.Ensure(GetTree());
 		GetViewport().Msaa3D = Viewport.Msaa.Msaa4X; // smooths thin stripes so they stop shimmering
 		City.Current = City.PickNext(rng);           // a new place in Cebu every run
@@ -289,7 +289,7 @@ public partial class Main : Node3D
 
 		// game over box
 		var center = new CenterContainer { Visible = false };
-		center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 		layer.AddChild(center);
 		deathBox = center;
 
@@ -353,7 +353,7 @@ public partial class Main : Node3D
 		scoresButton.Pressed += () =>
 		{
 			GameAudio.PlaySfx("click");
-			ScoreWindow.Focus(GetTree());
+			ScoreWindow.Focus(GetTree());   // brings the scoreboard window to the front
 		};
 		box.AddChild(scoresButton);
 
@@ -374,16 +374,18 @@ public partial class Main : Node3D
 	}
 
 	void UpdateHud()
-{
-    best = Math.Max(best, Score);
-    scoreLabel.Text = $"Score: {Score}    Best: {best}";
-    snackLabel.Text = $"{City.Current.ItemName}: {snacks}";
-    CheckTrophy();
-}
-public static void ResetBest()
-{
-    best = 0;
-}
+	{
+		best = Math.Max(best, Score);
+		scoreLabel.Text = $"Score: {Score}    Best: {best}";
+		snackLabel.Text = $"{City.Current.ItemName}: {snacks}";
+		CheckTrophy();
+	}
+
+	public static void ResetBest()
+	{
+		best = 0;
+	}
+
 	void RetryRun()
 	{
 		GameAudio.PlaySfx("confirm");
@@ -548,24 +550,35 @@ public static void ResetBest()
 
 	void CullLanes()
 	{
-		foreach (var lm in landmarks.Where(l => l.Row < maxRow - 12).ToList())
+		for (int i = landmarks.Count - 1; i >= 0; i--)
 		{
+			var lm = landmarks[i];
+			if (lm.Row >= maxRow - 12) continue;
 			lm.Node.QueueFree();
 			doors.Remove(lm.Row);
-			landmarks.Remove(lm);
+			landmarks.RemoveAt(i);
 		}
-		foreach (var taho in tahoMen.Where(t => t.Row < maxRow - 10).ToList())
+		for (int i = tahoMen.Count - 1; i >= 0; i--)
 		{
+			var taho = tahoMen[i];
+			if (taho.Row >= maxRow - 10) continue;
 			taho.QueueFree();
-			tahoMen.Remove(taho);
+			tahoMen.RemoveAt(i);
 		}
-		foreach (var ped in pedestrians.Where(p => p.LowRow < maxRow - 10).ToList())
+		for (int i = pedestrians.Count - 1; i >= 0; i--)
 		{
+			var ped = pedestrians[i];
+			if (ped.LowRow >= maxRow - 10) continue;
 			ped.QueueFree();
-			pedestrians.Remove(ped);
+			pedestrians.RemoveAt(i);
 		}
 
-		foreach (int row in lanes.Keys.Where(r => r < maxRow - 10).ToList())
+		lanesToCull.Clear();
+		foreach (var entry in lanes)
+			if (entry.Key < maxRow - 10)
+				lanesToCull.Add(entry.Key);
+
+		foreach (int row in lanesToCull)
 		{
 			lanes[row].QueueFree();
 			lanes.Remove(row);
@@ -578,9 +591,6 @@ public static void ResetBest()
 	{
 		if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
 
-		if (k.Keycode == Key.R) { Restart(); return; } // restart any time
-		if (k.Keycode == Key.C) { GetTree().ChangeSceneToFile("res://Select.tscn"); return; } // back to character select
-
 		if (!player.Alive)
 		{
 			if (k.Keycode is Key.Space or Key.Enter) RetryRun();
@@ -588,6 +598,9 @@ public static void ResetBest()
 			else if (k.Keycode == Key.Escape) QuitGame();
 			return;
 		}
+
+		if (k.Keycode == Key.R) { Restart(); return; } // restart any time
+		if (k.Keycode == Key.C) { GetTree().ChangeSceneToFile("res://Select.tscn"); return; } // back to character select
 		if (inputDistractTime > 0f) return;
 
 		switch (k.Keycode)
@@ -633,7 +646,11 @@ public static void ResetBest()
 			}
 			else if (!lane.IsClear(newX, 0f, 0.35f))
 			{
-				GameAudio.PlayBeepBeep();
+				if (beepCooldown <= 0f)
+				{
+					beepCooldown = 0.8f;
+					GameAudio.PlayBeepBeep();
+				}
 				ShowStreetMessage("Walang preno!", 1.8f);
 			}
 		}
@@ -669,6 +686,7 @@ public static void ResetBest()
 	public override void _Process(double delta)
 	{
 		float dt = (float)delta;
+		Lane.VisualFocusRow = Mathf.RoundToInt(-player.Position.Z);
 		if (beepCooldown > 0f) beepCooldown -= dt;
 		if (sirenCooldown > 0f) sirenCooldown -= dt;
 		if (crowdCooldown > 0f) crowdCooldown -= dt;
@@ -723,7 +741,12 @@ public static void ResetBest()
 					lane.NearbyVehicleKind(player.Position.X, 3f) == "jeepney")
 				{
 					SayFrom(lane.NearbyVehicleNode(player.Position.X, 3f, "jeepney"), "Libre sakay!", 1.8f, 1.5f);
-					GameAudio.PlayBeepBeep();
+					if (beepCooldown <= 0f)
+					{
+						beepCooldown = 1.2f;
+						GameAudio.PlayBeepBeep();
+					}
+					break;
 				}
 			}
 		}
@@ -742,7 +765,7 @@ public static void ResetBest()
 					crowdCooldown = 3.0f;
 					GameAudio.PlayCrowd();
 				}
-				StartChismis();
+				StartChismis();   // the gossipers speak for themselves
 				break;
 			case 3:
 				SpawnEventNpcs(1, new[] { "La-la-la!\nVIDEOKE NIGHT!" }, 5f);
@@ -1152,8 +1175,13 @@ public static void ResetBest()
 		talkTarget = null;
 		if (DoorHere(out var door))
 		{
-			talkPrompt.Visible = true;
-			talkPrompt.Text = $"Press E to enter {door.Theme.Title}";
+			if (talkPromptMode != 1 || talkPromptRow != player.Row)
+			{
+				talkPrompt.Text = $"Press E to enter {door.Theme.Title}";
+				talkPromptMode = 1;
+				talkPromptRow = player.Row;
+			}
+			if (!talkPrompt.Visible) talkPrompt.Visible = true;
 			return;
 		}
 		if (player.Alive)
@@ -1165,8 +1193,22 @@ public static void ResetBest()
 				if (d < closest) { closest = d; talkTarget = vendor; }
 			}
 		}
-		talkPrompt.Visible = talkTarget != null;
-		if (talkTarget != null) talkPrompt.Text = $"Press E to talk to the {City.Current.VendorTitle}";
+		if (talkTarget != null)
+		{
+			if (talkPromptMode != 2)
+			{
+				talkPrompt.Text = $"Press E to talk to the {City.Current.VendorTitle}";
+				talkPromptMode = 2;
+				talkPromptRow = int.MinValue;
+			}
+			if (!talkPrompt.Visible) talkPrompt.Visible = true;
+		}
+		else if (talkPromptMode != 0)
+		{
+			talkPrompt.Visible = false;
+			talkPromptMode = 0;
+			talkPromptRow = int.MinValue;
+		}
 	}
 
 	void TryTalk()
