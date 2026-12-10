@@ -1,0 +1,51 @@
+78098b89c88a74ebe8c20117b8754620
+::res://::1796868093
+export_presets.cfg::TextFile::-1::1796825924::0::1::::<><><>0<>0<><>::
+Main.tscn::PackedScene::5780072034545837721::1795609077::0::1::::<><><>0<>0<><>::uid://b3st8fmtdwdp0::::res://Scripts/Main.cs
+README.md::TextFile::-1::1795399963::0::1::::<><><>0<>0<><>::
+ScoreBoard.tscn::PackedScene::-1::1796128350::0::1::::<><><>0<>0<><>::res://Scripts/ScoreBoard.cs
+Select.tscn::PackedScene::-1::1796128356::0::1::::<><><>0<>0<><>::res://Scripts/Select.cs
+::res://Assets/::1796740766
+::res://Assets/audio/::1796830776
+beach music.mp3::AudioStreamMP3::6714039867255851822::1796718087::1796741254::1::::<><><>0<>0<>38e203c5cdf85bbfa44874478dcd0fdd<>res://.godot/imported/beach music.mp3-f314b00f3bfe029939ad8ded5f93c1b3.mp3str::
+beepbeep.mp3::AudioStreamMP3::3219884958235096715::1796827188::1796830776::1::::<><><>0<>0<>c4eef1fd40f0eeb66ca36aec1366aa44<>res://.godot/imported/beepbeep.mp3-c4c35e4e4dd0266d8d2387ca06022798.mp3str::
+cebu music.mp3::AudioStreamMP3::9207461218281393735::1796717809::1796741254::1::::<><><>0<>0<>e5d342a9a57ec29335f10c2d91a056bd<>res://.godot/imported/cebu music.mp3-359c9a7880e14073c36ac1ebdcc43656.mp3str::
+filipinos.mp3::AudioStreamMP3::4670483151732698373::1796827576::1796830776::1::::<><><>0<>0<>3f4490bb7d17e4a9511c08d8efe2f3ff<>res://.godot/imported/filipinos.mp3-4d656e7f28334eaa67cf0bcd29fd30bb.mp3str::
+Landmark.mp3::AudioStreamMP3::2078372000190233908::1796718195::1796741254::1::::<><><>0<>0<>e7c6a59f17560a4acc119dac00403ea1<>res://.godot/imported/Landmark.mp3-881bc2da5b5e0ddc788a0017858b24f0.mp3str::
+LapuLapu city.mp3::AudioStreamMP3::3704019846393360617::1796718121::1796741254::1::::<><><>0<>0<>5fb79c851df1c2bb4faf6e602935f2f7<>res://.godot/imported/LapuLapu city.mp3-81ce327d7db9a08b50e65a69963e55e9.mp3str::
+mandaue.mp3::AudioStreamMP3::1389020603214590127::1796718306::1796741254::1::::<><><>0<>0<>fc1767bec5465ec94592d479e768f6c5<>res://.godot/imported/mandaue.mp3-a0d34bc529bd9a1817433b3c1bb603d6.mp3str::
+menu music.mp3::AudioStreamMP3::6627309574673079116::1796717790::1796741254::1::::<><><>0<>0<>a327b6117e4d0fd3cb17a76d1a00e957<>res://.godot/imported/menu music.mp3-4ba33895cf0daa980dfb1663a096f906.mp3str::
+siren.mp3::AudioStreamMP3::2156094771776444789::1796827465::1796830776::1::::<><><>0<>0<>50f878f6155e1dec8684d58ece54dda2<>res://.godot/imported/siren.mp3-0adcfcf77da07e6cef00b576657e6550.mp3str::
+taho1.mp3::AudioStreamMP3::6533449506604278471::1796826837::1796827787::1::::<><><>0<>0<>ff9ac76444f476c41fb62b7f4f4e1372<>res://.godot/imported/taho1.mp3-1c663ceaea310476b26bb9df014efd54.mp3str::
+taho2.mp3::AudioStreamMP3::1671646468564423359::1796826838::1796827787::1::::<><><>0<>0<>6f11cafaa602d74a0b044131e97d86a9<>res://.godot/imported/taho2.mp3-6eb0a3fd6931b5c7c1e27340994eb1fe.mp3str::
+::res://Assets/Characters/::1796451675
+README.txt::TextFile::-1::1796451675::0::1::::<><><>0<>0<><>::
+::res://Assets/Drafts/::1796451698
+boy_draft.png::CompressedTexture2D::890808050791549018::1796451675::1796451698::1::::<><><>0<>0<>3523a037ed6349f2ecf8facd4ac4da8d<>res://.godot/imported/boy_draft.png-0f021cf07a5abffbb7581121f9ec3115.ctex::
+chicken_draft.png::CompressedTexture2D::407114410905333337::1796451675::1796451698::1::::<><><>0<>0<>50d73634a2b3b8ce302b7dffe40df249<>res://.godot/imported/chicken_draft.png-e4aa33620cfdcd3ff570f6ac0141c0d3.ctex::
+girl_draft.png::CompressedTexture2D::1693922834622547268::1796451675::1796451698::1::::<><><>0<>0<>0b162719d68d716006c1c77acac5ab46<>res://.godot/imported/girl_draft.png-0da8bc0557e20aed3ec397069a0aea26.ctex::
+::res://Assets/Icons/::1796451698
+trophy.png::CompressedTexture2D::7118936537554274684::1796451675::1796451698::1::::<><><>0<>0<>60ecc4c0fa98bce414f125324fb1046e<>res://.godot/imported/trophy.png-97fcb57e9ae0c4532e8cd198ddac7df9.ctex::
+::res://Scripts/::1796832180
+boy_draft.png::CompressedTexture2D::1389257377917076056::1795608177::1796435637::1::::<><><>0<>0<>46ccb57ebe03e1ef9246054adc91c3a0<>res://.godot/imported/boy_draft.png-4e928ef255c5008cf2722337a18798b7.ctex::
+City.cs::CSharpScript::7501504237697486492::1795607280::0::1::::<><><>0<>0<><>::
+Eagle.cs::CSharpScript::8058571736611160639::1795607004::0::1::::<>Node3D<><>0<>0<><>::
+GameAudio.cs::CSharpScript::2857787295453062763::1796829514::0::1::::<>Node<><>0<>0<><>::
+girl_draft.png::CompressedTexture2D::5824325052916704629::1795608183::1796435637::1::::<><><>0<>0<>d6973af4732f01f7a28ed85e47990862<>res://.godot/imported/girl_draft.png-0aced5aaf50e3e1cfdc3548c731606e3.ctex::
+HighScores.cs::CSharpScript::8097336844682074449::1796829574::0::1::::<><><>0<>0<><>::
+Interior.cs::CSharpScript::6860962068701913194::1796831700::0::1::::<>Node3D<><>0<>0<><>::
+Landmarks.cs::CSharpScript::58540824710648942::1796451524::0::1::::<><><>0<>0<><>::
+Lane.cs::CSharpScript::1656590783830384907::1796868075::0::1::::<>Node3D<><>0<>0<><>::
+Main.cs::CSharpScript::4390079941215062627::1796832247::0::1::::<>Node3D<><>0<>0<><>::
+Pedestrian.cs::CSharpScript::581304028214442407::1796435550::0::1::::<>Node3D<><>0<>0<><>::
+Player.cs::CSharpScript::5891911202057273075::1796435556::0::1::::<>Node3D<><>0<>0<><>::
+ScoreBoard.cs::CSharpScript::5440010023908369525::1796829626::0::1::::<>Node<><>0<>0<><>::
+ScoreWindow.cs::CSharpScript::1426887640761936683::1796829948::0::1::::<><><>0<>0<><>::
+Select.cs::CSharpScript::7686488919503456857::1796742058::0::1::::<>Node<><>0<>0<><>::
+SpeechBubble.cs::CSharpScript::507673304256064691::1796435530::0::1::::<>Node3D<><>0<>0<><>::
+TahoMan.cs::CSharpScript::2936979220709741369::1796830322::0::1::::<>Node3D<><>0<>0<><>::
+TimeOfDay.cs::CSharpScript::4164760149511802477::1796451728::0::1::::<><><>0<>0<><>::
+trophy.png::CompressedTexture2D::4625789602685848097::1796435574::1796435637::1::::<><><>0<>0<>f2e7df580c6b9f77eafd38771190cf0f<>res://.godot/imported/trophy.png-da4113cab4e50bd155b1fe1d062a7b17.ctex::
+UsernameGenerator.cs::CSharpScript::8317904069922295434::1796740865::0::1::::<><><>0<>0<><>::
+Util.cs::CSharpScript::9059733062198647826::1795607081::0::1::::<><><>0<>0<><>::
+::res://TABOK TABOK/::1795527754

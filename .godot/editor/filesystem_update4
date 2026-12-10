@@ -1,0 +1,11 @@
+res://Scripts/Select.cs
+res://Scripts/Lane.cs
+res://Scripts/Main.cs
+res://Scripts/ScoreBoard.cs
+res://Scripts/Player.cs
+res://Scripts/GameAudio.cs
+res://Scripts/Pedestrian.cs
+res://Scripts/Eagle.cs
+res://Scripts/SpeechBubble.cs
+res://Scripts/Interior.cs
+res://Scripts/TahoMan.cs

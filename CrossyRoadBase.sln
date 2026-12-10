@@ -1,0 +1,19 @@
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio 2012
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrossyRoadBase", "CrossyRoadBase.csproj", "{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+	Debug|Any CPU = Debug|Any CPU
+	ExportDebug|Any CPU = ExportDebug|Any CPU
+	ExportRelease|Any CPU = ExportRelease|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.ExportDebug|Any CPU.ActiveCfg = ExportDebug|Any CPU
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.ExportDebug|Any CPU.Build.0 = ExportDebug|Any CPU
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.ExportRelease|Any CPU.ActiveCfg = ExportRelease|Any CPU
+		{D4B3BD5C-FB29-4277-9CAE-B3AE83E1EAA1}.ExportRelease|Any CPU.Build.0 = ExportRelease|Any CPU
+	EndGlobalSection
+EndGlobal
