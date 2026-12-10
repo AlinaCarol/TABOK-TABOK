@@ -548,6 +548,75 @@ public partial class Lane : Node3D
 		glows.Add(new Glow { Mat = beam, Base = 0.8f, Amp = 1.2f, Speed = 4f, Alpha = 0.16f });
 	}
 
+	void AddConstructionControl(int cell)
+	{
+		var barrier = new Node3D { Position = new Vector3(cell, 0, 0) };
+
+		// Portable A-frame barrier.
+		foreach (int side in new[] { -1, 1 })
+		{
+			barrier.AddChild(Util.Box(new Vector3(0.08f, 0.75f, 0.08f),
+				new Color("#4e342e"), new Vector3(side * 0.38f, 0.375f, 0)));
+			barrier.AddChild(Util.Box(new Vector3(0.65f, 0.08f, 0.12f),
+				Colors.DarkGray, new Vector3(side * 0.38f, 0.06f, 0)));
+		}
+
+		barrier.AddChild(Util.Box(new Vector3(0.95f, 0.28f, 0.08f),
+			new Color("#f57c00"), new Vector3(0, 0.68f, 0)));
+
+		// Alternating reflective diagonal stripes make the closure visible from either direction.
+		foreach (int face in new[] { -1, 1 })
+		{
+			float z = face * 0.045f;
+			foreach (int stripe in new[] { -1, 0, 1 })
+			{
+				var mark = Util.Box(new Vector3(0.12f, 0.24f, 0.025f),
+					Colors.White, new Vector3(stripe * 0.28f, 0.68f, z));
+				mark.RotationDegrees = new Vector3(0, 0, -35);
+				barrier.AddChild(mark);
+			}
+		}
+
+		var sign = new Label3D
+		{
+			Text = "ROAD CLOSED",
+			FontSize = 24,
+			PixelSize = 0.006f,
+			Position = new Vector3(0, 1.02f, 0),
+			Modulate = Colors.White,
+			OutlineModulate = new Color("#7f1d1d"),
+			OutlineSize = 6,
+			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled
+		};
+		barrier.AddChild(sign);
+
+		// Compact cones flank the barricade and reinforce the no-pass boundary.
+		foreach (int side in new[] { -1, 1 })
+		{
+			var cone = MakeCone();
+			cone.Position = new Vector3(side * 0.55f, 0, 0);
+			barrier.AddChild(cone);
+		}
+
+		// Flashing amber warning lamps provide temporary lighting without a glowing floor or beam.
+		foreach (int side in new[] { -1, 1 })
+		{
+			barrier.AddChild(Util.Glow(new Vector3(0.14f, 0.14f, 0.14f),
+				new Color("#ffb300"), new Vector3(side * 0.38f, 1.02f, 0), 1f,
+				out var lamp, 2f));
+			glows.Add(new Glow
+			{
+				Mat = lamp,
+				Base = 0.8f,
+				Amp = 4f,
+				Speed = 5f,
+				Phase = side == 1 ? Mathf.Pi : 0f
+			});
+		}
+
+		AddChild(barrier);
+	}
+
 	// =====================================================================
 	//  TRAFFIC JAM: bumper to bumper, with a one-tile gap to squeeze through
 	// =====================================================================
@@ -1003,7 +1072,7 @@ public partial class Lane : Node3D
 			};
 			prop.Position = new Vector3(kv.Key, 0, 0);
 			AddChild(prop);
-			if (Math.Abs(kv.Key) <= MaxX) AddWarningGlow(kv.Key, new Color("#ff6a00")); // glowing "do not enter" marker
+			if (Math.Abs(kv.Key) <= MaxX) AddConstructionControl(kv.Key);
 
 			// yellow caution tape between neighboring bollards
 			if (kv.Value == 1 && kinds.TryGetValue(kv.Key + 1, out int next) && next == 1)
