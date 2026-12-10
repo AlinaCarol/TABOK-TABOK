@@ -140,7 +140,6 @@ public partial class GameAudio : Node
 
 	void ScanAudioFolder(string folderPath, List<string> results)
 	{
-		if (!DirAccess.DirExistsAbsolute(folderPath)) return;
 		using var dir = DirAccess.Open(folderPath);
 		if (dir == null) return;
 
@@ -150,16 +149,24 @@ public partial class GameAudio : Node
 		{
 			if (entry != "." && entry != "..")
 			{
-				string full = $"{folderPath}/{entry}";
 				if (dir.CurrentIsDir())
 				{
-					ScanAudioFolder(full, results);
+					ScanAudioFolder($"{folderPath}/{entry}", results);
 				}
-				else if (!entry.EndsWith(".import"))
+				else
 				{
-					string lower = entry.ToLowerInvariant();
+					// In exported builds, Godot keeps "song.ogg.import" instead of "song.ogg"
+					string cleanEntry = entry.EndsWith(".import")
+						? entry.Substring(0, entry.Length - ".import".Length)
+						: entry;
+
+					string lower = cleanEntry.ToLowerInvariant();
 					if (lower.EndsWith(".mp3") || lower.EndsWith(".ogg") || lower.EndsWith(".wav"))
-						results.Add(full);
+					{
+						string full = $"{folderPath}/{cleanEntry}";
+						if (!results.Contains(full))
+							results.Add(full);
+					}
 				}
 			}
 			entry = dir.GetNext();
