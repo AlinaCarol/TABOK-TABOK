@@ -11,16 +11,18 @@ public static class Landmarks
 {
     static Label3D Sign(string text, int fontSize, Color color, Color outline, Vector3 pos)
     {
+        float pixelSize = Mathf.Min(0.01f, 4.5f / Mathf.Max(1f, text.Length * fontSize * 0.55f));
         return new Label3D
         {
             Text = text,
             FontSize = fontSize,
-            PixelSize = 0.01f,
+            PixelSize = pixelSize,
             OutlineSize = 14,
             Modulate = color,
             OutlineModulate = outline,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
             Position = pos
         };
     }

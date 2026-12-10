@@ -33,7 +33,7 @@ public partial class Lane : Node3D
 		public float Phase;
 	}
 
-	class Glow { public StandardMaterial3D Mat; public float Base, Amp, Speed, Phase, Alpha; }
+	class Glow { public StandardMaterial3D Mat; public float Base, Amp, Speed, Phase; }
 	class Smoke { public MeshInstance3D Node; public StandardMaterial3D Mat; public Vector3 Origin; public float Phase; }
 	class Honk { public Label3D Label; public Mover Follow; public float Timer, Show; }
 
@@ -42,6 +42,7 @@ public partial class Lane : Node3D
 	public HashSet<int> KeepFree;       // cells that must stay open (the gap of a jam in the previous row)
 	public HashSet<int> AvoidCells;     // cells blocked in the previous row (a jam gap must not start there)
 	public int GapHint = int.MinValue;  // reuse the previous jam row's gap so the path lines up
+	public int PathHint = int.MinValue; // reserved cell on the generated forward route
 	public readonly HashSet<int> JamGaps = new();
 
 	static readonly string[] BeepWords = { "BEEP!", "BEEEP!", "PIN PIN!", "BEEP BEEP!" };
@@ -144,13 +145,21 @@ public partial class Lane : Node3D
 		if (Row % 2 == 0) AddStreetLamps();   // night time: lamps along the sidewalk edges
 		if (cleared) return; // taho street / plaza: nothing in the way
 		bool safe = Row <= 1; // keep the start area clear
+		var pathCandidates = new List<int>();
+		for (int x = -MaxX; x <= MaxX; x++)
+			if (AvoidCells == null || !AvoidCells.Contains(x))
+				pathCandidates.Add(x);
+		int safePathX = PathHint != int.MinValue
+			? PathHint
+			: pathCandidates.Count > 0 ? pathCandidates[Rng.Next(pathCandidates.Count)] : int.MinValue;
+
 		for (int x = -MaxX - 3; x <= MaxX + 3; x++)
 		{
 			if (clearRight && x > MaxX) continue; // landmark zone
 			if (KeepFree != null && KeepFree.Contains(x)) continue; // keep the jam gap open
 			bool scenery = Math.Abs(x) > MaxX;
 			if (!scenery && Blocked.Contains(x)) continue;
-			if (!scenery && (safe || Rng.NextDouble() > 0.18)) continue;
+			if (!scenery && (safe || x == safePathX || Rng.NextDouble() > 0.18)) continue;
 			if (scenery && Rng.NextDouble() > 0.6) continue;
 			if (!scenery) Blocked.Add(x);
 
@@ -171,8 +180,13 @@ public partial class Lane : Node3D
 				case 7: prop = MakeChicharonStall(); break;
 				case 8: prop = MakeRoadSign("STOP", new Color("#c62828"), Colors.White); break;
 				default:
-					prop = MakeNoParkingScene();
-					if (x < MaxX) Blocked.Add(x + 1);
+					if (!scenery && x < MaxX && x + 1 == safePathX)
+						prop = MakeTrashCan();
+					else
+					{
+						prop = MakeNoParkingScene();
+						if (x < MaxX) Blocked.Add(x + 1);
+					}
 					break;
 			}
 
@@ -293,13 +307,15 @@ public partial class Lane : Node3D
 		sign.AddChild(new Label3D
 		{
 			Text = text,
-			FontSize = 28,
-			PixelSize = 0.006f,
-			OutlineSize = 4,
+			FontSize = 36,
+			PixelSize = 0.0045f,
+			OutlineSize = 5,
 			OutlineModulate = Colors.Black,
 			Modulate = foreground,
 			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-			Position = new Vector3(0, 1.35f, -0.05f)
+			NoDepthTest = true,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			Position = new Vector3(0, 1.35f, 0.055f)
 		});
 		return sign;
 	}
@@ -403,6 +419,19 @@ public partial class Lane : Node3D
 		s.AddChild(Util.Box(new Vector3(0.07f, 1.3f, 0.07f), new Color("#9e9e9e"), new Vector3(0, 0.65f, 0)));
 		s.AddChild(Util.Box(new Vector3(0.6f, 0.4f, 0.06f), new Color("#1976d2"), new Vector3(0, 1.2f, 0)));
 		s.AddChild(Util.Box(new Vector3(0.42f, 0.12f, 0.07f), Colors.White, new Vector3(0, 1.2f, 0)));
+		s.AddChild(new Label3D
+		{
+			Text = "PUJ",
+			FontSize = 20,
+			PixelSize = 0.004f,
+			OutlineSize = 3,
+			Modulate = new Color("#0d47a1"),
+			OutlineModulate = Colors.White,
+			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+			NoDepthTest = true,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			Position = new Vector3(0, 1.2f, 0.045f)
+		});
 		return s;
 	}
 
@@ -443,7 +472,7 @@ public partial class Lane : Node3D
 		speed = dir * (SpeedMin + Rf() * (SpeedMax - SpeedMin));
 
 		// fewer vehicles per lane, so there are plenty of gaps to cross through
-		int n = Math.Max(2, Mathf.RoundToInt(Rng.Next(3, 6) * City.Current.TrafficDensity));
+		int n = Math.Max(2, Mathf.RoundToInt(Rng.Next(2, 5) * City.Current.TrafficDensity));
 		float spacing = Span / n, offset = Rf() * spacing;
 
 		for (int i = 0; i < n; i++)
@@ -533,21 +562,6 @@ public partial class Lane : Node3D
 		}
 	}
 
-	// =====================================================================
-	//  WARNING GLOW: pulsing marker on every tile you cannot enter
-	// =====================================================================
-
-	void AddWarningGlow(int cell, Color color)
-	{
-		// pulsing tile on the ground
-		AddChild(Util.Glow(new Vector3(0.96f, 0.03f, 0.96f), color, new Vector3(cell, 0.06f, 0), 1f, out var tile, 2f));
-		glows.Add(new Glow { Mat = tile, Base = 1.5f, Amp = 2.5f, Speed = 4f });
-
-		// faint see-through light column
-		AddChild(Util.Glow(new Vector3(0.9f, 1.5f, 0.9f), color, new Vector3(cell, 0.75f, 0), 0.16f, out var beam, 1f));
-		glows.Add(new Glow { Mat = beam, Base = 0.8f, Amp = 1.2f, Speed = 4f, Alpha = 0.16f });
-	}
-
 	void AddConstructionControl(int cell)
 	{
 		var barrier = new Node3D { Position = new Vector3(cell, 0, 0) };
@@ -576,19 +590,6 @@ public partial class Lane : Node3D
 				barrier.AddChild(mark);
 			}
 		}
-
-		var sign = new Label3D
-		{
-			Text = "ROAD CLOSED",
-			FontSize = 24,
-			PixelSize = 0.006f,
-			Position = new Vector3(0, 1.02f, 0),
-			Modulate = Colors.White,
-			OutlineModulate = new Color("#7f1d1d"),
-			OutlineSize = 6,
-			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled
-		};
-		barrier.AddChild(sign);
 
 		// Compact cones flank the barricade and reinforce the no-pass boundary.
 		foreach (int side in new[] { -1, 1 })
@@ -629,6 +630,7 @@ public partial class Lane : Node3D
 		// the first gap must be reachable from the previous row
 		int g1;
 		if (GapHint != int.MinValue) g1 = GapHint; // line up with the previous jam row
+		else if (PathHint != int.MinValue) g1 = Mathf.Clamp(PathHint, -MaxX + 1, MaxX - 1);
 		else
 		{
 			var candidates = new List<int>();
@@ -696,17 +698,31 @@ public partial class Lane : Node3D
 	{
 		float dir = Rng.Next(2) == 0 ? -1 : 1;
 
-		// choose a crash site that doesn't cover tiles that must stay open
-		int c = 0;
-		for (int attempt = 0; attempt < 30; attempt++)
+		// choose a crash site that preserves an open crossing from the previous row
+		var crashCenters = new List<int>();
+		for (int candidate = -3; candidate <= 2; candidate++)
 		{
-			c = Rng.Next(-3, 3);
-			bool ok = true;
+			if (PathHint != int.MinValue &&
+				PathHint >= candidate - 3 && PathHint <= candidate + 2)
+				continue;
 			if (KeepFree != null)
-				for (int x = c - 3; x <= c + 2; x++)
-					if (KeepFree.Contains(x)) ok = false;
-			if (ok) break;
+			{
+				bool overlapsKeepFree = false;
+				for (int x = candidate - 3; x <= candidate + 2; x++)
+					if (KeepFree.Contains(x)) overlapsKeepFree = true;
+				if (overlapsKeepFree) continue;
+			}
+
+			bool reachable = false;
+			for (int x = -MaxX; x <= MaxX; x++)
+				if ((x < candidate - 3 || x > candidate + 2) &&
+					(AvoidCells == null || !AvoidCells.Contains(x)))
+					reachable = true;
+			if (reachable) crashCenters.Add(candidate);
 		}
+		int c = crashCenters.Count > 0
+			? crashCenters[Rng.Next(crashCenters.Count)]
+			: Rng.Next(-3, 3);
 
 		// skid marks leading into the crash
 		foreach (int sz in new[] { -1, 1 })
@@ -750,7 +766,6 @@ public partial class Lane : Node3D
 		foreach (int cell in cells)
 		{
 			Blocked.Add(cell);
-			AddWarningGlow(cell, new Color("#ff1744"));
 		}
 
 		AddDebris(c + 0.5f);
@@ -1046,18 +1061,32 @@ public partial class Lane : Node3D
 				gravel[Rng.Next(gravel.Length)],
 				new Vector3(-MaxX + Rf() * 2 * MaxX, 0.02f + Rf() * 0.01f, (Rf() - 0.5f) * 0.7f)));
 
-		int gap = Rng.Next(-MaxX + 1, MaxX); // a 3-wide gate that always stays open
+		var gapCandidates = new List<int>();
+		for (int x = -MaxX + 1; x < MaxX; x++)
+			if (AvoidCells == null || !AvoidCells.Contains(x))
+				gapCandidates.Add(x);
+		int gap = PathHint != int.MinValue
+			? Mathf.Clamp(PathHint, -MaxX + 1, MaxX - 1)
+			: gapCandidates.Count > 0
+				? gapCandidates[Rng.Next(gapCandidates.Count)]
+				: Rng.Next(-MaxX + 1, MaxX); // a 3-wide gate that always stays open
 		var kinds = new Dictionary<int, int>();
+		int lastObstacle = int.MinValue;
 		for (int x = -MaxX - 3; x <= MaxX + 3; x++)
 		{
 			if (clearRight && x > MaxX) continue; // landmark zone
 			if (KeepFree != null && KeepFree.Contains(x)) continue; // keep the jam gap open
 			bool scenery = Math.Abs(x) > MaxX;
 			if (!scenery && Math.Abs(x - gap) <= 1) continue;
-			if (Rng.NextDouble() > (scenery ? 0.5 : 0.6)) continue;
+			if (!scenery && lastObstacle != int.MinValue && x - lastObstacle <= 1) continue;
+			if (Rng.NextDouble() > (scenery ? 0.45 : 0.38)) continue;
 			double r = Rng.NextDouble();
 			kinds[x] = r < 0.28 ? 0 : r < 0.56 ? 1 : r < 0.72 ? 2 : r < 0.88 ? 3 : 4;
-			if (!scenery) Blocked.Add(x);
+			if (!scenery)
+			{
+				Blocked.Add(x);
+				lastObstacle = x;
+			}
 		}
 
 		foreach (var kv in kinds)
@@ -1350,12 +1379,6 @@ public partial class Lane : Node3D
 		{
 			float v = 0.5f + 0.5f * Mathf.Sin(time * g.Speed + g.Phase);
 			g.Mat.EmissionEnergyMultiplier = g.Base + g.Amp * v;
-			if (g.Alpha > 0f)
-			{
-				var col = g.Mat.AlbedoColor;
-				col.A = g.Alpha * (0.6f + 0.4f * v);
-				g.Mat.AlbedoColor = col;
-			}
 		}
 
 		foreach (var sm in smokes)
@@ -1422,6 +1445,12 @@ public partial class Lane : Node3D
 			if (Math.Abs(m.Node.Position.X - px) < m.HalfLen + 0.3f) return m.Kind;
 		}
 		return null;
+	}
+
+	public bool IsBlockedForChaser(int x)
+	{
+		if (Type == LaneType.River || Blocked.Contains(x)) return true;
+		return Type == LaneType.Road && !IsClear(x, 0f, 0.65f);
 	}
 
 	public bool HasPersonNear(float px, float distance)

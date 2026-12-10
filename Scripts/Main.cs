@@ -8,6 +8,9 @@ namespace CrossyRoadBase;
 public partial class Main : Node3D
 {
 	const float EagleWarnTime = 5f; // seconds without progress before the eagle appears
+	const float DogDetectionRadius = 6f;
+	const float DogRepathInterval = 0.3f;
+	const float DogWanderSpeed = 0.7f;
 
 	sealed class EventNpc
 	{
@@ -55,7 +58,7 @@ public partial class Main : Node3D
 	Control deathBox;
 	Label scoreSavedLabel;
 	Vector3 camFocus = new(0, 0, -2);
-	int nextRow = -4, maxRow, riverStreak, roadRunLength;
+	int nextRow = -4, maxRow, riverStreak, roadRunLength, safePathX;
 	float idle;
 	int nextLandmarkRow = 6, landmarkEnd = -1, accidentBackup;
 	static readonly int[] StreetEventIds = { 0, 2, 3, 4, 5, 6 };   // event 1 (brownout) was removed for night time
@@ -64,6 +67,11 @@ public partial class Main : Node3D
 	float beepCooldown, sirenCooldown, crowdCooldown;
 	Node3D chaser;
 	bool chaserIsDog;
+	readonly List<Vector2I> dogPath = new();
+	Vector2I dogHomeCell, dogWanderTarget, dogPlannedTarget;
+	int dogPathIndex;
+	float dogRepathTimer, dogWanderTimer;
+	bool dogWasChasing;
 	readonly List<string> landmarkBag = new();
 	readonly List<(Node3D Node, int Row)> landmarks = new();
 
@@ -441,7 +449,15 @@ public partial class Main : Node3D
 			int hint = int.MinValue;
 			if (jamGaps != null) foreach (int g in jamGaps) { hint = g; break; }
 
-			var lane = new Lane { Mode = mode, KeepFree = jamGaps, AvoidCells = prev?.Blocked, GapHint = hint };
+			int pathHint = prev == null ? safePathX : ChooseNextPathX(prev);
+			var lane = new Lane
+			{
+				Mode = mode,
+				KeepFree = jamGaps,
+				AvoidCells = prev?.Blocked,
+				GapHint = hint,
+				PathHint = pathHint
+			};
 			lane.Init(type, row, clear, inLandmarkZone);
 			AddChild(lane);
 			if (type == LaneType.Grass && prev?.Type == LaneType.River)
@@ -449,6 +465,7 @@ public partial class Main : Node3D
 			if (type == LaneType.River && prev?.Type == LaneType.Grass)
 				prev.FaceWavingPeopleAwayFromWater(waterAhead: true);
 			lanes[row] = lane;
+			safePathX = pathHint;
 			nextRow++;
 
 			if (type == LaneType.Road)
@@ -467,6 +484,34 @@ public partial class Main : Node3D
 			if (type == LaneType.Grass && row >= 3) TrySpawnPedestrians(row);
 			if (clear) SpawnTaho(row);
 		}
+	}
+
+	int ChooseNextPathX(Lane previous)
+	{
+		var candidates = new List<int>();
+		int origin = Mathf.Clamp(safePathX, -Lane.MaxX, Lane.MaxX);
+		for (int x = Math.Max(-Lane.MaxX, origin - 2); x <= Math.Min(Lane.MaxX, origin + 2); x++)
+		{
+			int direction = Math.Sign(x - origin);
+			bool reachable = true;
+			for (int cell = origin + direction; direction != 0 && cell != x + direction; cell += direction)
+			{
+				if (previous.Blocked.Contains(cell) ||
+					tahoMen.Any(t => t.Row == previous.Row && Math.Abs(t.Position.X - cell) < 1.9f))
+				{
+					reachable = false;
+					break;
+				}
+				if (pedestrians.Any(p => p.BlocksCell(previous.Row, cell)))
+				{
+					reachable = false;
+					break;
+				}
+			}
+			if (reachable) candidates.Add(x);
+		}
+
+		return candidates.Count > 0 ? candidates[rng.Next(candidates.Count)] : origin;
 	}
 
 	void SpawnTaho(int row)
@@ -846,7 +891,7 @@ public partial class Main : Node3D
 				bool available = true;
 				for (int i = 0; i < count; i++)
 				{
-					if (lane.Blocked.Contains(x + i) ||
+					if (lane.PathHint == x + i || lane.Blocked.Contains(x + i) ||
 						tahoMen.Any(t => t.Row == lane.Row && Math.Abs(t.Position.X - (x + i)) < 1.5f))
 					{
 						available = false;
@@ -933,6 +978,20 @@ public partial class Main : Node3D
 		chaserTime = dog ? 9f : 8f;
 		chaser = BuildChaser(dog);
 		chaser.Position = player.Position + (dog ? new Vector3(-5f, 0, 1f) : new Vector3(5f, 0, 3f));
+		if (dog)
+		{
+			Vector3 desired = chaser.Position;
+			if (FindNearestDogCell(desired, 5) is Vector2I spawnCell)
+				chaser.Position = DogWorldPosition(spawnCell);
+			dogHomeCell = DogCell(chaser.Position);
+			dogWanderTarget = dogHomeCell;
+			dogPlannedTarget = dogHomeCell;
+			dogPath.Clear();
+			dogPathIndex = 0;
+			dogRepathTimer = 0f;
+			dogWanderTimer = 0f;
+			dogWasChasing = false;
+		}
 		AddChild(chaser);
 	}
 
@@ -966,6 +1025,12 @@ public partial class Main : Node3D
 	void UpdateChaser(float dt)
 	{
 		if (chaser == null) return;
+		if (chaserIsDog)
+		{
+			UpdateDogChaser(dt);
+			return;
+		}
+
 		chaserTime -= dt;
 		var direction = player.Position - chaser.Position;
 		direction.Y = 0;
@@ -983,6 +1048,237 @@ public partial class Main : Node3D
 		}
 		chaser.Position += direction / distance * chaserSpeed * dt;
 	}
+
+	void UpdateDogChaser(float dt)
+	{
+		chaserTime -= dt;
+		var direction = player.Position - chaser.Position;
+		direction.Y = 0;
+		float distance = direction.Length();
+		if (distance < 0.8f)
+		{
+			Die("The stray dog caught you!", squash: true);
+			return;
+		}
+		if (chaserTime <= 0f)
+		{
+			chaser.QueueFree();
+			chaser = null;
+			dogPath.Clear();
+			return;
+		}
+
+		bool chasing = distance <= DogDetectionRadius;
+		if (chasing != dogWasChasing)
+		{
+			dogWasChasing = chasing;
+			dogPath.Clear();
+			dogRepathTimer = 0f;
+			if (!chasing) dogWanderTimer = 0f;
+		}
+
+		if (chasing)
+		{
+			Vector2I target = DogCell(player.Position);
+			if (target != dogPlannedTarget) dogRepathTimer = 0f;
+			dogRepathTimer -= dt;
+			bool atCellCenter = chaser.Position.DistanceTo(DogWorldPosition(DogCell(chaser.Position))) <= 0.05f;
+			if (dogRepathTimer <= 0f && (dogPath.Count == 0 || atCellCenter))
+			{
+				SetDogPath(target);
+				dogRepathTimer = DogRepathInterval;
+			}
+			MoveDogAlongPath(dt, chaserSpeed);
+			return;
+		}
+
+		dogWanderTimer -= dt;
+		if (dogWanderTimer <= 0f) ChooseDogWanderTarget();
+		dogRepathTimer -= dt;
+		if (dogRepathTimer <= 0f && dogPath.Count == 0)
+		{
+			SetDogPath(dogWanderTarget);
+			dogRepathTimer = 0.65f;
+		}
+		MoveDogAlongPath(dt, DogWanderSpeed);
+	}
+
+	void ChooseDogWanderTarget()
+	{
+		var candidates = new List<Vector2I>();
+		for (int rowOffset = -2; rowOffset <= 2; rowOffset++)
+		{
+			for (int xOffset = -2; xOffset <= 2; xOffset++)
+			{
+				if (Math.Abs(xOffset) + Math.Abs(rowOffset) > 2) continue;
+				var cell = new Vector2I(dogHomeCell.X + xOffset, dogHomeCell.Y + rowOffset);
+				if (CanDogOccupy(cell) && cell != DogCell(chaser.Position)) candidates.Add(cell);
+			}
+		}
+
+		dogWanderTarget = candidates.Count > 0
+			? candidates[rng.Next(candidates.Count)]
+			: DogCell(chaser.Position);
+		dogWanderTimer = 2.5f + (float)rng.NextDouble() * 2.5f;
+		dogRepathTimer = 0f;
+	}
+
+	void SetDogPath(Vector2I target)
+	{
+		Vector2I start = DogCell(chaser.Position);
+		dogPath.Clear();
+		dogPath.AddRange(FindDogPath(start, target));
+		dogPathIndex = dogPath.Count > 1 &&
+			chaser.Position.DistanceTo(DogWorldPosition(start)) > 0.05f ? 0 : 1;
+		dogPlannedTarget = target;
+	}
+
+	void MoveDogAlongPath(float dt, float movementSpeed)
+	{
+		if (dogPathIndex < 0 || dogPathIndex >= dogPath.Count) return;
+
+		Vector3 destination = DogWorldPosition(dogPath[dogPathIndex]);
+		Vector3 direction = destination - chaser.Position;
+		direction.Y = 0;
+		float distance = direction.Length();
+		if (distance <= 0.05f)
+		{
+			chaser.Position = destination;
+			if (dogPathIndex == 0 && dogPath.Count > 1)
+				dogPathIndex = 1;
+			else if (dogPathIndex > 0)
+			{
+				dogPath.RemoveAt(0);
+				dogPathIndex = dogPath.Count > 1 ? 1 : dogPath.Count;
+			}
+			return;
+		}
+
+		direction /= distance;
+		Vector3 next = chaser.Position + direction * Math.Min(distance, movementSpeed * dt);
+		if (!CanDogOccupy(DogCell(next)))
+		{
+			dogPath.Clear();
+			dogPathIndex = 0;
+			dogRepathTimer = 0f;
+			return;
+		}
+
+		chaser.Position = next;
+		float yaw = Mathf.Atan2(-direction.Z, direction.X);
+		chaser.Rotation = new Vector3(0, Mathf.LerpAngle(chaser.Rotation.Y, yaw, Mathf.Min(1f, dt * 8f)), 0);
+		if (chaser.Position.DistanceTo(destination) <= 0.05f)
+		{
+			chaser.Position = destination;
+			if (dogPathIndex == 0 && dogPath.Count > 1)
+				dogPathIndex = 1;
+			else if (dogPathIndex > 0)
+			{
+				dogPath.RemoveAt(0);
+				dogPathIndex = dogPath.Count > 1 ? 1 : dogPath.Count;
+			}
+		}
+	}
+
+	Vector2I? FindNearestDogCell(Vector3 position, int radius)
+	{
+		Vector2I origin = DogCell(position);
+		var candidates = new List<Vector2I>();
+		for (int rowOffset = -radius; rowOffset <= radius; rowOffset++)
+		{
+			for (int xOffset = -radius; xOffset <= radius; xOffset++)
+			{
+				if (Math.Abs(xOffset) + Math.Abs(rowOffset) > radius) continue;
+				candidates.Add(new Vector2I(origin.X + xOffset, origin.Y + rowOffset));
+			}
+		}
+
+		foreach (Vector2I cell in candidates.OrderBy(c =>
+			Math.Abs(c.X - origin.X) + Math.Abs(c.Y - origin.Y)))
+			if (CanDogOccupy(cell)) return cell;
+		return null;
+	}
+
+	bool CanDogOccupy(Vector2I cell)
+	{
+		if (Math.Abs(cell.X) > Lane.MaxX || !lanes.TryGetValue(cell.Y, out var lane))
+			return false;
+		if (lane.IsBlockedForChaser(cell.X)) return false;
+		foreach (var taho in tahoMen)
+			if (taho.Row == cell.Y && Math.Abs(taho.Position.X - cell.X) < 1.4f)
+				return false;
+		foreach (var pedestrian in pedestrians)
+			if (pedestrian.BlocksCell(cell.Y, cell.X))
+				return false;
+		return true;
+	}
+
+	List<Vector2I> FindDogPath(Vector2I start, Vector2I target)
+	{
+		var path = new List<Vector2I>();
+		if (start == target)
+		{
+			path.Add(start);
+			return path;
+		}
+		if (!CanDogOccupy(target)) return path;
+
+		var open = new List<Vector2I> { start };
+		var closed = new HashSet<Vector2I>();
+		var cameFrom = new Dictionary<Vector2I, Vector2I>();
+		var cost = new Dictionary<Vector2I, int> { [start] = 0 };
+		var directions = new[]
+		{
+			new Vector2I(0, 1), new Vector2I(1, 0),
+			new Vector2I(-1, 0), new Vector2I(0, -1)
+		};
+
+		while (open.Count > 0)
+		{
+			int bestIndex = 0;
+			for (int i = 1; i < open.Count; i++)
+			{
+				Vector2I a = open[i], b = open[bestIndex];
+				int aScore = cost[a] + Math.Abs(a.X - target.X) + Math.Abs(a.Y - target.Y);
+				int bScore = cost[b] + Math.Abs(b.X - target.X) + Math.Abs(b.Y - target.Y);
+				if (aScore < bScore) bestIndex = i;
+			}
+
+			Vector2I current = open[bestIndex];
+			open.RemoveAt(bestIndex);
+			if (current == target)
+			{
+				for (Vector2I cell = target; ; cell = cameFrom[cell])
+				{
+					path.Add(cell);
+					if (cell == start) break;
+				}
+				path.Reverse();
+				return path;
+			}
+			closed.Add(current);
+
+			foreach (Vector2I offset in directions)
+			{
+				Vector2I next = current + offset;
+				if (closed.Contains(next) || Math.Abs(next.X) > Lane.MaxX ||
+					Math.Abs(next.Y - start.Y) > 10 || !CanDogOccupy(next))
+					continue;
+
+				int nextCost = cost[current] + 1;
+				if (cost.TryGetValue(next, out int knownCost) && knownCost <= nextCost) continue;
+				cameFrom[next] = current;
+				cost[next] = nextCost;
+				if (!open.Contains(next)) open.Add(next);
+			}
+		}
+		return path;
+	}
+
+	static Vector2I DogCell(Vector3 position) =>
+		new(Mathf.RoundToInt(position.X), Mathf.RoundToInt(-position.Z));
+
+	static Vector3 DogWorldPosition(Vector2I cell) => new(cell.X, 0, -cell.Y);
 
 	void CheckHazards(float dt)
 	{
